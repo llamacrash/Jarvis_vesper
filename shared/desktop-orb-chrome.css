@@ -1,0 +1,71 @@
+:root {
+  --orb-fluid-color: #dde3ec;
+  --orb-goo-color: #8b9ab2;
+  --orb-fluid-violet: #9ba5bc;
+  --orb-fluid-teal: #a4bdbc;
+  --orb-fluid-fill: radial-gradient(circle at 38% 32%, #f7f8fa, var(--orb-fluid-color) 64%, #bcc5d3);
+  --orb-goo-fill: linear-gradient(135deg, #a7b2c6, var(--orb-goo-color) 52%, #97aeae);
+  --orb-chrome-font: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --orb-chrome-canvas: #141519;
+  --orb-chrome-light-canvas: #f4f7fb;
+  --orb-chrome-radius: 11px;
+  --orb-chrome-control-radius: 7px;
+  --orb-chrome-inset: inset 0 1px rgba(255, 255, 255, 0.06);
+  --orb-chrome-success: #72c49e;
+  --orb-chrome-warning: #e0ad63;
+  --orb-chrome-danger: #e58e8e;
+}
+
+[data-orb-skin] {
+  --orb-skin-color: var(--orb-fluid-color);
+  --orb-chrome-accent: color-mix(in srgb, var(--orb-skin-color) 24%, #e5e8ef);
+  --orb-chrome-surface: color-mix(in srgb, var(--orb-skin-color) 7%, #16171ce8);
+  --orb-chrome-border: color-mix(in srgb, var(--orb-skin-color) 14%, rgba(255, 255, 255, 0.08));
+  --orb-chrome-text: #f3f4f6;
+  --orb-chrome-control: #e2e5ec;
+  --orb-chrome-muted: #9aa1ae;
+  --orb-chrome-hover: rgba(255, 255, 255, 0.09);
+  --orb-chrome-panel: color-mix(in srgb, var(--orb-chrome-surface) 28%, var(--orb-chrome-canvas));
+  --orb-chrome-field: #141519;
+  --orb-chrome-field-border: rgba(255, 255, 255, 0.14);
+  --orb-chrome-selection: rgba(255, 255, 255, 0.08);
+}
+
+[data-orb-skin="goo"] { --orb-skin-color: var(--orb-goo-color); }
+
+[data-orb-skin].desktop-light-surface {
+  color-scheme: light;
+  --orb-chrome-canvas: var(--orb-chrome-light-canvas);
+  --orb-chrome-surface: color-mix(in srgb, var(--orb-skin-color) 8%, #f8f9fbf0);
+  --orb-chrome-border: color-mix(in srgb, var(--orb-skin-color) 14%, rgba(24, 26, 31, 0.10));
+  --orb-chrome-text: #181a1f;
+  --orb-chrome-muted: #5a6270;
+  --orb-chrome-control: #22262e;
+  --orb-chrome-hover: rgba(24, 26, 31, 0.07);
+  --orb-chrome-panel: #ffffff;
+  --orb-chrome-field: #f5f6f8;
+  --orb-chrome-field-border: rgba(24, 26, 31, 0.16);
+  --orb-chrome-selection: rgba(24, 26, 31, 0.06);
+  --orb-chrome-success: #216749;
+  --orb-chrome-warning: #865a1a;
+  --orb-chrome-danger: #a63742;
+}
+
+.desktop-orb-mark {
+  flex: none;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 34% 26%, rgba(255, 255, 255, 0.65), transparent 54%),
+    radial-gradient(ellipse at 65% 75%, var(--orb-skin-color), color-mix(in oklab, var(--orb-skin-color) 65%, #18191f));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 3px rgba(255, 255, 255, 0.45);
+}
+
+[data-orb-skin="fluid"] .desktop-orb-mark {
+  background: linear-gradient(145deg, #f5f7fa 0%, var(--orb-fluid-color) 54%, #a8b3c4 100%);
+}
+
+[data-orb-skin="goo"] .desktop-orb-mark {
+  border-radius: 62% 38% 55% 45% / 48% 58% 42% 52%;
+  background: radial-gradient(ellipse at 32% 26%, rgba(255, 255, 255, 0.55), transparent 55%), var(--orb-goo-fill);
+}

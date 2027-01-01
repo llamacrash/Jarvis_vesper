@@ -1,0 +1,5 @@
+.env.local
+.vesper/
+.venv/
+__pycache__/
+*.py[cod]

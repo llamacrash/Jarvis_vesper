@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<style>
+  :root {
+    color-scheme: dark;
+    --surface: rgba(22, 23, 27, 0.88);
+    --surface-border: rgba(255, 255, 255, 0.11);
+    --ink-primary: #f4f4f6;
+    --ink-secondary: rgba(228, 230, 236, 0.72);
+    --accent-neutral: #d4d7df;
+    --accent-approval: #e0a352;
+    --shadow-elevated: 0 10px 28px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.2);
+  }
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    pointer-events: none;
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #ink {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+  }
+  /* Quiet precision target highlight — native screenshot-frame restraint, no neon glow */
+  #hud-target-box {
+    position: fixed;
+    z-index: 3;
+    border: 1.5px solid rgba(255, 255, 255, 0.76);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    box-shadow: 0 0 0 1px rgba(15, 17, 21, 0.45), 0 6px 20px rgba(0, 0, 0, 0.16);
+    opacity: 0;
+    transition: opacity 160ms ease-out;
+  }
+  #hud-target-box.visible {
+    opacity: 1;
+  }
+  /* Compact bottom-anchored frosted toast — shown only for pre-action handoff or approval */
+  #hud-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    z-index: 5;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    max-width: 340px;
+    min-width: 180px;
+    padding: 9px 14px;
+    border-radius: 11px;
+    background: var(--surface);
+    border: 1px solid var(--surface-border);
+    box-shadow: var(--shadow-elevated);
+    backdrop-filter: blur(14px) saturate(1.1);
+    color: var(--ink-primary);
+    opacity: 0;
+    transform: translate(-50%, 8px);
+    transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #hud-toast.visible {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  #hud-toast.handoff {
+    opacity: 0;
+    transform: translate(calc(-50% + 28px), 10px) scale(0.96);
+  }
+  #hud-toast-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-top: 6px;
+    border-radius: 50%;
+    background: var(--accent-neutral);
+  }
+  #hud-toast[data-tone="approval"] {
+    border-color: rgba(224, 163, 82, 0.38);
+  }
+  #hud-toast[data-tone="approval"] #hud-toast-dot {
+    background: var(--accent-approval);
+  }
+  #hud-toast-body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  #hud-toast-title {
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--ink-primary);
+  }
+  #hud-toast-detail {
+    font-size: 11.5px;
+    font-weight: 400;
+    line-height: 1.4;
+    color: var(--ink-secondary);
+  }
+  #hud-toast-detail:empty {
+    display: none;
+  }
+  /* Understated hairline focus tap mark on physical click — readable on both light and dark UI */
+  .tap-ring {
+    position: fixed;
+    width: 16px;
+    height: 16px;
+    margin-left: -8px;
+    margin-top: -8px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.82);
+    box-shadow: 0 0 0 1px rgba(15, 17, 21, 0.42);
+    background: transparent;
+    z-index: 6;
+    pointer-events: none;
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .tap-ring {
+      animation: vesper-tap-ring 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #hud-toast,
+    #hud-target-box {
+      transition: opacity 100ms linear;
+      transform: translate(-50%, 0);
+    }
+    .tap-ring {
+      animation: vesper-tap-fade 220ms linear forwards;
+    }
+  }
+  @keyframes vesper-tap-ring {
+    0% { transform: scale(0.55); opacity: 0.85; }
+    100% { transform: scale(1.75); opacity: 0; }
+  }
+  @keyframes vesper-tap-fade {
+    0% { opacity: 0.75; }
+    100% { opacity: 0; }
+  }
+  @media (forced-colors: active) {
+    #hud-toast {
+      background: Canvas;
+      color: CanvasText;
+      border-color: CanvasText;
+      box-shadow: none;
+    }
+    #hud-target-box {
+      border-color: Highlight;
+      box-shadow: none;
+    }
+  }
+</style>
+<div id="hud-target-box"></div>
+<div id="hud-toast" data-tone="neutral">
+  <span id="hud-toast-dot" aria-hidden="true"></span>
+  <div id="hud-toast-body">
+    <div id="hud-toast-title"></div>
+    <div id="hud-toast-detail"></div>
+  </div>
+</div>
+<canvas id="ink"></canvas>
+</html>

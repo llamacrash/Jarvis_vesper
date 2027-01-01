@@ -1,0 +1,771 @@
+import { silentAsr } from './silent-asr.mjs'
+import { DesktopConversationStore, SkydiveAgent, createComputerModel } from '../../../packages/skydive/src/index.mjs'
+import { computerModelConnection, configuredComputerModel, supportsSkydiveFrontend } from '../../../shared/computer-settings.mjs'
+import { GatewayServerEvent as Event } from '../../../shared/protocol/realtime-events.mjs'
+import { ActionGuard, isEmergencyStopCommand } from '../safety/action-guard.mjs'
+import { desktopChannel } from './desktop-channel.mjs'
+import { delegatedTool, skydiveCompletion, skydiveProfile, skydiveQuestion, skydiveUpdate } from './skydive-profile.mjs'
+
+// Avoid starting capture for a standalone status question while idle.
+function isProgressQuery(text) {
+  const query = text.trim().toLowerCase().replace(/[，。！？?!,.'’\s]/gu, '')
+    .replace(/^(?:请问|我想问一下)?(?:你)?(?:现在|目前)?(?:你)?/u, '')
+    .replace(/[啊呀呢]$/u, '')
+  return [
+    /^进度(?:如何|怎么样了?|到哪了|到哪里了)?$/u,
+    /^(?:做|弄|执行|处理|进行|操作)到(?:哪一步|哪里|哪|什么程度)了?$/u,
+    /^(?:做|弄|执行|处理|操作)(?:完|好)了?(?:吗|没|没有)$/u,
+    /^(?:完成|搞定|好)了?(?:吗|没|没有)$/u,
+    /^还在(?:做|执行|处理|操作|跑)吗$/u,
+    /^(?:做|弄|处理|执行|进行)得?怎么样了?$/u,
+    /^(?:怎么样了|在做什么|在干什么|在干嘛|有进展吗|有进度吗|还要多久|什么进度|什么情况)$/u,
+    /^(?:howisitgoing|anyupdates?|areyoudone|whatstheprogress|status|areyoustillworking)$/u,
+  ].some(pattern => pattern.test(query))
+}
+
+const FAST_SITES = [
+  [/哔哩哔哩|b站|逼站|bilibili/iu, 'B站', 'https://www.bilibili.com', q => `https://search.bilibili.com/all?keyword=${encodeURIComponent(q)}`],
+  [/百度/iu, '百度', 'https://www.baidu.com', q => `https://www.baidu.com/s?wd=${encodeURIComponent(q)}`],
+  [/必应|bing/iu, '必应', 'https://cn.bing.com', q => `https://cn.bing.com/search?q=${encodeURIComponent(q)}`],
+  [/知乎/iu, '知乎', 'https://www.zhihu.com', q => `https://www.zhihu.com/search?type=content&q=${encodeURIComponent(q)}`],
+  [/github/iu, 'GitHub', 'https://github.com', q => `https://github.com/search?q=${encodeURIComponent(q)}`],
+  [/淘宝/iu, '淘宝', 'https://www.taobao.com', q => `https://s.taobao.com/search?q=${encodeURIComponent(q)}`],
+  [/京东/iu, '京东', 'https://www.jd.com', q => `https://search.jd.com/Search?keyword=${encodeURIComponent(q)}`],
+  [/小红书/iu, '小红书', 'https://www.xiaohongshu.com', q => `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(q)}`],
+  [/抖音/iu, '抖音', 'https://www.douyin.com', q => `https://www.douyin.com/search/${encodeURIComponent(q)}`],
+  [/微博/iu, '微博', 'https://weibo.com', q => `https://s.weibo.com/weibo?q=${encodeURIComponent(q)}`],
+  [/掘金/iu, '掘金', 'https://juejin.cn', q => `https://juejin.cn/search?query=${encodeURIComponent(q)}`],
+  [/csdn/iu, 'CSDN', 'https://www.csdn.net', q => `https://so.csdn.net/so/search?q=${encodeURIComponent(q)}`],
+  [/豆瓣/iu, '豆瓣', 'https://www.douban.com', q => `https://www.douban.com/search?q=${encodeURIComponent(q)}`],
+]
+
+const FAST_APPS = [
+  [/谷歌浏览器|chrome/iu, 'Chrome', 'chrome'],
+  [/edge浏览器|edge/iu, 'Edge', 'edge'],
+  [/浏览器|browser/iu, '浏览器', 'chrome'],
+  [/微信|wechat/iu, '微信', '微信'],
+  [/\bqq\b/iu, 'QQ', 'qq'],
+  [/记事本|notepad/iu, '记事本', 'notepad'],
+  [/计算器|calc/iu, '计算器', 'calc'],
+  [/资源管理器|文件管理器|我的电脑|explorer/iu, '文件资源管理器', 'explorer'],
+  [/vs\s*code|vscode/iu, 'VS Code', 'vscode'],
+  [/终端|命令行|powershell|terminal/iu, '终端', '终端'],
+  [/系统设置|电脑设置|打开设置/iu, 'Windows 设置', '设置'],
+  [/钉钉/iu, '钉钉', '钉钉'],
+  [/飞书/iu, '飞书', '飞书'],
+  [/wps/iu, 'WPS', 'wps'],
+  [/\bword\b/iu, 'Word', 'word'],
+  [/\bexcel\b/iu, 'Excel', 'excel'],
+  [/\bppt\b|powerpoint/iu, 'PPT', 'ppt'],
+  [/网易云/iu, '网易云音乐', '网易云音乐'],
+  [/画图|paint/iu, '画图', '画图'],
+]
+
+function matchVesperFastPath(rawText) {
+  const text = String(rawText || '').trim()
+  if (!text || text.length > 160) return null
+
+  // 1. Direct site + search combo (e.g. "打开B站搜罗翔" / "在知乎查Playwright") -> <80ms direct to results!
+  const searchAfterMatch = /(?:搜一下|搜一搜|搜索|查询|查一下|查一查|找一下|搜)(.+)/iu.exec(text)
+  if (searchAfterMatch) {
+    const query = searchAfterMatch[1].replace(/^[：:，,\s]+|[。！!？?\s]+$/gu, '').trim()
+    if (query.length >= 1) {
+      for (const [pattern, label, _homeUrl, buildSearch] of FAST_SITES) {
+        if (pattern.test(text) && typeof buildSearch === 'function') {
+          return {
+            kind: 'open_url',
+            label: `${label}搜索「${query}」`,
+            siteLabel: label,
+            url: buildSearch(query),
+          }
+        }
+      }
+    }
+  }
+
+  // 2. General browser / web research intent -> fast parallel Chrome research + spoken answer
+  const researchMatch = /(?:查一下|查一查|搜一下|搜一搜|搜索|查询|调研|帮我查|帮我搜|上网查|联网查|查资料|找一下关于|查找)(.+)/iu.exec(text)
+  if (researchMatch) {
+    const topic = researchMatch[1].replace(/^[：:，,\s]+|[。！!？?\s]+$/gu, '').trim()
+    if (topic.length >= 2) {
+      return {
+        kind: 'browser_research',
+        topic,
+        openTopInBrowser: /浏览器|网页|chrome|edge|打开/iu.test(text),
+      }
+    }
+  }
+
+  // 3. Direct URL or well-known website launch (unanchored so "Vesper打开B站" / "打开浏览器去B站" all match!)
+  const urlMatch = /(https?:\/\/[^\s，。！？]+)/iu.exec(text)
+  if (urlMatch && /打开|访问|跳转|进入|看/iu.test(text)) {
+    return { kind: 'open_url', label: urlMatch[1], url: urlMatch[1] }
+  }
+  if (/(?:打开|启动|进入|上一下|去|进|看下|看看)/iu.test(text) && text.length <= 42) {
+    for (const [pattern, label, url] of FAST_SITES) {
+      if (pattern.test(text)) return { kind: 'open_url', label, siteLabel: label, isHomepage: true, url }
+    }
+    for (const [pattern, label, app] of FAST_APPS) {
+      if (pattern.test(text)) return { kind: 'open_app', label, app }
+    }
+  }
+  return null
+}
+
+// The application owns configuration, the Electron IPC transport and the
+// conversation store. No process-global mode or model lives in the Agent.
+export function createSkydiveInteractionFactory({
+  env = process.env,
+  port,
+  vesperBrain = null,
+  enabled = env.VESPER_AUDIO_COMPUTER_USE === '1',
+  createAsr = silentAsr,
+  createModel = () => createComputerModel({
+    ...computerModelConnection(env),
+    fastModel: configuredComputerModel(env)?.trim() || undefined,
+    slowModel: env.VESPER_AUDIO_COMPUTER_SLOW_MODEL?.trim() || undefined,
+    slowBase: env.VESPER_AUDIO_COMPUTER_SLOW_BASE_URL?.trim() || undefined,
+    slowKey: env.VESPER_AUDIO_COMPUTER_SLOW_API_KEY?.trim() || undefined,
+  }),
+} = {}) {
+  if (!port) return null
+  const conversations = new DesktopConversationStore({
+    fastFrames: env.VESPER_AUDIO_COMPUTER_FAST_FRAMES,
+    slowFrames: env.VESPER_AUDIO_COMPUTER_SLOW_FRAMES,
+  })
+  // Keep the most recent selection across transport reconnects. The desktop
+  // sends a generation even when it was toggled while nobody was connected.
+  let silent = false
+  let generation
+  let released = Promise.resolve()
+  return function createInteraction({ clientType, provider, ...session }) {
+    if (clientType !== 'desktop' || provider.key !== 'dashscope'
+      || !supportsSkydiveFrontend(provider.key, provider.model?.())) return null
+
+    const interaction = new SkydiveInteraction({
+      ...session, conversations, createModel, vesperBrain,
+      createAsr: options => createAsr({ provider, ...options }),
+      createHost: active => desktopChannel(port, { released, active }),
+      retire(agent, reason) {
+        const closed = agent.close(reason).catch(() => session.logger.warn('computer_use.close_failed', {}))
+        released = Promise.all([released, closed]).then(() => {})
+      },
+    })
+    function onMessage({ data }) {
+      if (data?.type !== 'computer-mode') return
+      const changed = data.generation !== undefined && generation !== undefined && data.generation !== generation
+      generation = data.generation ?? generation
+      enabled = data.enabled === true
+      const reason = data.reason === 'emergency_stop' ? 'emergency_stop' : 'mode_off'
+      if (changed || !enabled) conversations.reset(reason, session.logger)
+      silent = enabled && data.silent === true
+      interaction.select(enabled, reason, changed, silent)
+    }
+    interaction.detach = () => port.off('message', onMessage)
+    port.on('message', onMessage)
+    interaction.select(enabled, 'connect', false, silent)
+    port.postMessage({ type: 'computer-mode-query' })
+    return interaction
+  }
+}
+
+const withoutPunctuation = text => text.replace(/[。！？，,.!?\s]+$/u, '')
+
+// Select only user-facing facts. Never forward plans, actions, screenshots
+// or raw failure messages from the host or model provider.
+function userFacingUpdate({ phase, reason, summary, text }) {
+    if (phase === 'failed') {
+    let message = '电脑操作未能完成。'
+    if (reason === 'input_permission_denied') message = '桌面应用缺少系统辅助功能权限，无法操作键盘和鼠标。'
+    if (reason === 'sensitive_window_blocked') message = '当前处于受保护的隐私或支付窗口，Vesper 已暂停截屏与操作，请你亲自处理。'
+    if (reason === 'uac_elevated_blocked') message = '当前窗口需要管理员权限，Vesper 无法直接操控，请你手动处理。'
+    if (reason === 'user_takeover') message = '检测到你接管了鼠标，Vesper 已暂停操作。'
+    if (reason === 'invalid_decision') message = '没能解析下一步桌面操作，执行已停止。'
+    return { kind: 'failed', text: message }
+  }
+  const message = (phase === 'running' ? summary : text)?.trim()
+  if (!message) return
+  if (phase === 'running') return { kind: 'progress', text: message }
+  if (phase === 'reported') return { kind: reason === 'completed' ? 'completed' : 'result', text: message }
+  if (phase === 'paused') return { kind: reason === 'needs_input' ? 'needs_input' : 'blocked', text: message }
+}
+
+// Only a turn admitted by this interaction may submit or amend a task.
+// Disabling, muting or changing the connection invalidates its late ASR events.
+export class SkydiveInteraction {
+  inputRoute = null
+  get silent() { return this.inputRoute !== null }
+  active = false
+  silentToolName = delegatedTool.function.name
+  lastUpdate = null
+  generation = 0
+  constructor({ ownerId, sessionId, conversations, createModel, createHost, retire, logger,
+    vesperBrain = null,
+    createAsr, onInputReady, canSubmit, appendContext, modeChanged, requestSpeech, onError, onSettled }) {
+    Object.assign(this, { ownerId, sessionId, conversations, createModel, createHost, retire, logger,
+      vesperBrain,
+      createAsr, onInputReady, canSubmit, appendContext, modeChanged, requestSpeech, onError, onSettled })
+  }
+
+  get running() { return this.agent?.running === true }
+  profile(context) { return skydiveProfile(context) }
+
+  select(enabled, reason, changed = false, silent = false) {
+    const routeChanged = this.silent !== silent
+    if (enabled === this.active && !changed && !routeChanged) return
+    if (enabled !== this.active || changed) this.pause(reason)
+    else this.resetSpeech()
+    this.active = enabled
+    this.inputRoute = silent ? { appendAudio: audio => this.#appendSilentAudio(audio) } : null
+    if (reason !== 'connect') this.modeChanged({ routeChanged })
+  }
+
+  resetSpeech() {
+    const previous = this.asr
+    this.asr = null
+    previous?.close()
+    this.turn = null
+    this.lastUpdate = null
+  }
+
+  #appendSilentAudio(audio) {
+    if (!this.silent || !this.canSubmit(true)) return
+    if (!this.asr) {
+      const stream = this.createAsr({
+        onReady: ({ model, provider, inputSampleRate }) => {
+          if (stream !== this.asr) return
+          this.logger.info('computer_use.silent_asr_ready', { model })
+          this.onInputReady?.({ provider, inputSampleRate })
+        },
+        onError: error => { if (stream === this.asr) this.onError(error) },
+        onText: (text, turnId) => {
+          if (stream !== this.asr || !this.silent || !this.canSubmit(true) || !text?.trim()) return
+          this.logger.info('computer_use.transcript', {
+            turnId, source: 'silent_final', characters: text.length,
+          })
+          this.turn = { turnId, voice: true, stopped: true }
+          this.dispatch(this.turn, text)
+        },
+      })
+      this.asr = stream
+    }
+    this.asr.append(audio)
+  }
+
+  pause(reason) {
+    // Releasing the conversational provider is intentional when ASR takes over.
+    if (reason === 'provider_disconnected' && this.silent) return
+    this.resetSpeech()
+    this.generation++
+    const previous = this.agent
+    this.agent = null
+    if (previous) this.retire(previous, reason)
+  }
+
+  close(reason) {
+    this.detach?.()
+    this.active = false
+    this.inputRoute = null
+    this.pause(reason)
+  }
+
+  beginTurn(turnId, voice) {
+    if (this.turn?.turnId === turnId) return
+    this.turn = this.active && this.canSubmit(voice) ? { turnId, voice, content: '', updates: 0 } : null
+  }
+
+  onSpeechStarted({ turnId, knownTurn }) {
+    // ASR can start before VAD. Preserve its text without reviving a discarded turn.
+    if (this.silent) return
+    if (!knownTurn) this.beginTurn(turnId, true)
+    if (this.turn?.turnId === turnId) this.turn.vad = true
+  }
+
+  onSpeechStopped({ turnId, reason }) {
+    const turn = this.turn
+    if (!turn?.voice || turn.turnId !== turnId || turn.stopped) return
+    turn.stopped = true
+    const text = turn.final ?? turn.content
+    const source = turn.final ? 'final' : text ? 'stream' : 'no_stream_text'
+    this.logger.info('computer_use.transcript', {
+      turnId, source, updates: turn.updates, characters: text.length, reason,
+    })
+    if (reason === 'turn_invalid') {
+      this.turn = null
+      return
+    }
+    if (text) this.dispatch(turn, text)
+  }
+
+  onInput({ type, turnId, role, content }, { source } = {}) {
+    if (!this.active || !turnId) return
+    if (type === Event.TURN_STARTED) {
+      // A missing VAD event doesn't make a transcription a typed command.
+      if (this.silent && source !== 'manual') return
+      return this.beginTurn(turnId, source !== 'manual')
+    }
+    const turn = this.turn
+    if (role !== 'user' || turn?.turnId !== turnId) return
+    if (type === Event.TRANSCRIPT_DISCARD) {
+      this.turn = null
+    } else if (type === Event.TRANSCRIPT_DELTA && turn.voice && !turn.stopped) {
+      turn.content = content
+      turn.updates++
+      if (this.agent?.running && isEmergencyStopCommand(content)) {
+        turn.stopped = true
+        this.logger.info('computer_use.voice_emergency_stop', { turnId, source: 'delta' })
+        this.agent.cancel('voice_emergency_stop')
+        this.publish({ phase: 'reported', reason: 'completed', text: '好的，已立即停止所有操作。', lastFastDecision: 'stop' })
+      }
+    } else if (type === Event.TRANSCRIPT_FINAL && content?.trim()) {
+      // An early final does not validate a turn while VAD is still listening.
+      if (turn.vad && !turn.stopped) {
+        turn.final = content
+        return
+      }
+      turn.stopped = true
+      const duplicate = turn.sent && withoutPunctuation(turn.sent) === withoutPunctuation(content)
+      this.logger.info('computer_use.transcript', {
+        turnId, characters: content.length, source: duplicate ? 'duplicate' : turn.sent ? 'revision' : 'final',
+      })
+      if (!duplicate) this.dispatch(turn, content)
+    }
+  }
+
+  dispatch(turn, text) {
+    if (!this.active || !this.canSubmit(turn.voice)) return
+    const { turnId } = turn
+    if (isEmergencyStopCommand(text)) {
+      this.logger.info('computer_use.voice_emergency_stop', { turnId, source: 'dispatch' })
+      this.vesperBrain?.cancelAll?.()
+      if (this.agent?.running) {
+        this.agent.cancel('voice_emergency_stop')
+        this.publish({ phase: 'reported', reason: 'completed', text: '好的，已立即停止操作并交还控制权。', lastFastDecision: 'stop' })
+      }
+      return
+    }
+    if (!this.silent && isProgressQuery(text)) {
+      this.logger.info('computer_use.progress_query', { turnId })
+      return
+    }
+    const revision = Boolean(turn.sent)
+    turn.sent = text
+    if (!revision && this.vesperBrain) {
+      const followUp = this.vesperBrain.contextMemory?.resolveFollowUp?.(text)
+      if (followUp) {
+        this.logger.info('computer_use.memory_followup', { turnId, kind: followUp.kind })
+        this.#runFastPath(followUp, turnId)
+        return
+      }
+      const fastIntent = matchVesperFastPath(text)
+      if (fastIntent) {
+        this.logger.info('computer_use.fast_path', { turnId, kind: fastIntent.kind })
+        this.#runFastPath(fastIntent, turnId)
+        return
+      }
+      if (typeof this.vesperBrain.routeIntent === 'function') {
+        const generation = this.generation
+        const stillValid = () => this.active && generation === this.generation && this.canSubmit(false) && this.turn === turn && turn.sent === text
+        void this.vesperBrain.routeIntent(text, {
+          activeWindow: this.vesperBrain.contextMemory?.latestWindow?.() || null,
+        }).then(decision => {
+          if (!stillValid()) return
+          if (!decision || decision.track === 'gui_skydive') {
+            this.#submitToSkydive(text, turnId)
+            return
+          }
+          if (decision.track === 'os_tool') {
+            this.#runFastPath({ kind: 'os_tool', tool: decision.tool, args: decision.args || {} }, turnId)
+            return
+          }
+          if (decision.track === 'os_code') {
+            this.#runFastPath({ kind: 'os_code', goal: decision.goal || text }, turnId)
+            return
+          }
+          if (decision.track === 'browser_research') {
+            this.#runFastPath({
+              kind: 'browser_research',
+              topic: decision.topic || text,
+              openTopInBrowser: decision.openTopInBrowser === true,
+              saveReport: decision.saveReport === true,
+            }, turnId)
+            return
+          }
+          if (decision.track === 'browser_interact' && typeof this.vesperBrain.runBrowserInteract === 'function') {
+            this.#runFastPath({ kind: 'browser_interact', goal: decision.goal || text, url: decision.url || null }, turnId)
+            return
+          }
+          if (decision.track === 'open_app' && decision.app) {
+            this.#runFastPath({ kind: 'open_app', app: decision.app, label: decision.app }, turnId)
+            return
+          }
+          if (decision.track === 'open_url' && decision.url) {
+            this.#runFastPath({ kind: 'open_url', url: decision.url, label: decision.label || decision.url }, turnId)
+            return
+          }
+          this.#submitToSkydive(text, turnId)
+        }).catch(() => {
+          if (stillValid()) this.#submitToSkydive(text, turnId)
+        })
+        return
+      }
+    }
+    if (revision) {
+      // Corrections can change a running task, never restart a completed one.
+      this.agent?.steer(text, { turnId })
+      return
+    }
+    this.#submitToSkydive(text, turnId)
+  }
+
+  #submitToSkydive(text, turnId) {
+    try {
+      if (!this.agent) {
+        const generation = this.generation
+        const active = () => this.active && generation === this.generation && this.canSubmit(false)
+        const host = this.createHost(active)
+        const guard = new ActionGuard({ logger: this.logger })
+        this.agent = new SkydiveAgent({
+          conversation: this.conversations.select(this.ownerId, this.sessionId, this.logger),
+          infer: this.createModel(), isSilent: () => this.silent, host, logger: this.logger, active,
+          reviewAfterMs: 3000,
+          maxRepeatClicks: 2,
+          guardAction: (action, ctx) => guard.check(action, ctx?.frame?.windowInfo || {}),
+          publish: state => { if (active()) this.publish(state) },
+          onError: error => { if (active()) this.onError(error) },
+        })
+      }
+      // Sample current foreground window quietly (0-token Win32 call) to enrich timeline memory
+      if (this.vesperBrain?.contextMemory) {
+        const probeHost = this.createHost(() => this.active)
+        void probeHost.call({ op: 'active_window' })
+          .then(win => this.vesperBrain.contextMemory.recordWindow(win))
+          .catch(() => {})
+          .finally(() => probeHost.close?.())
+      }
+      let submittedText = text
+      const memory = this.vesperBrain?.contextMemory
+      if (memory?.needsContextPrefix?.(text)) {
+        const ctxBlock = memory.formatContextBlock({ maxItems: 3 })
+        if (ctxBlock) submittedText = `${text}\n\n[Vesper 近期上下文参考]\n${ctxBlock}`
+      }
+      const agent = this.agent
+      const work = agent.submit(submittedText, { turnId })
+      if (work) void work.then(() => { if (agent === this.agent) this.onSettled() })
+    } catch (error) {
+      this.logger.warn('computer_use.exit', { reason: 'initialization_error', round: 0, actionCount: 0 })
+      this.publish({ phase: 'failed' })
+      this.onError(error)
+    }
+  }
+
+  #syncMemoryToVoice(text) {
+    if (!text || this.silent) return
+    void this.appendContext?.(skydiveUpdate('memory', text)).catch(() => {})
+  }
+
+  #runFastPath(intent, turnId) {
+    const generation = this.generation
+    const active = () => this.active && generation === this.generation && this.canSubmit(false)
+    this.agent?.cancel('superseded_by_fast_path')
+
+    if (intent.kind === 'decline_offer' || intent.kind === 'memory_recall') {
+      this.publish({
+        phase: 'reported',
+        reason: 'completed',
+        text: intent.reply || '好的。',
+        lastFastDecision: intent.kind,
+      })
+      this.onSettled()
+      return
+    }
+
+    if (intent.kind === 'open_path') {
+      void this.vesperBrain.runOsTool({ tool: 'open_path', args: { path: intent.path } }).then(res => {
+        if (!active()) return
+        this.publish({
+          phase: 'reported',
+          reason: 'completed',
+          text: res.spokenSummary || `已为你打开${intent.label || '文件'}。`,
+          lastFastDecision: 'open_path',
+        })
+        this.onSettled()
+      })
+      return
+    }
+
+    if (intent.kind === 'os_tool') {
+      const host = this.createHost(active)
+      void this.vesperBrain.runOsTool({
+        tool: intent.tool,
+        args: intent.args || {},
+        desktopHost: host,
+      }).then(res => {
+        if (!active()) return
+        const spoken = res.proactiveHint ? `${res.spokenSummary} ${res.proactiveHint}` : res.spokenSummary
+        this.#syncMemoryToVoice(res.spokenSummary)
+        this.publish({
+          phase: 'reported',
+          reason: 'completed',
+          text: spoken,
+          lastFastDecision: 'os_tool',
+        })
+        this.onSettled()
+      }).catch(error => {
+        if (active()) {
+          this.publish({
+            phase: 'reported',
+            reason: 'completed',
+            text: `系统工具执行遇到问题：${error.message}`,
+            lastFastDecision: 'os_tool',
+          })
+        }
+      }).finally(() => host.close?.())
+      return
+    }
+
+    if (intent.kind === 'os_code' || intent.kind === 'approve_action') {
+      const host = this.createHost(active)
+      void this.vesperBrain.runOsCodingTask({
+        goal: intent.goal,
+        preGenerated: intent.kind === 'approve_action' ? intent.plan : null,
+        approvedSignature: intent.kind === 'approve_action' ? intent.approvalSignature : null,
+      }).then(res => {
+        if (!active()) return
+        if (res.needsApproval) {
+          void host.call({
+            op: 'hud',
+            hud: { mode: 'approval', title: '需要安全确认', detail: res.spokenSummary.slice(0, 80) },
+          }).catch(() => {})
+          setTimeout(() => void host.call({ op: 'hud', hud: { mode: 'idle' } }).catch(() => {}), 8000)
+          this.publish({
+            phase: 'paused',
+            reason: 'needs_input',
+            text: res.spokenSummary,
+            lastFastDecision: 'os_code_approval',
+          })
+          return
+        }
+        const spoken = res.proactiveHint ? `${res.spokenSummary} ${res.proactiveHint}` : res.spokenSummary
+        this.#syncMemoryToVoice(res.spokenSummary)
+        this.publish({
+          phase: 'reported',
+          reason: 'completed',
+          text: spoken,
+          lastFastDecision: 'os_code',
+        })
+        this.onSettled()
+      }).catch(error => {
+        if (active()) {
+          this.publish({
+            phase: 'reported',
+            reason: 'completed',
+            text: `本机任务执行失败：${error.message}`,
+            lastFastDecision: 'os_code',
+          })
+        }
+      }).finally(() => host.close?.())
+      return
+    }
+
+    if (intent.kind === 'browser_interact' && typeof this.vesperBrain.runBrowserInteract === 'function') {
+      void this.vesperBrain.runBrowserInteract({
+        goal: intent.goal,
+        url: intent.url || null,
+      }).then(res => {
+        if (!active()) return
+        const spoken = res.proactiveHint ? `${res.spokenSummary} ${res.proactiveHint}` : res.spokenSummary
+        this.#syncMemoryToVoice(res.spokenSummary)
+        this.publish({
+          phase: 'reported',
+          reason: 'completed',
+          text: spoken,
+          lastFastDecision: 'browser_interact',
+        })
+        this.onSettled()
+      }).catch(error => {
+        if (active()) {
+          this.publish({
+            phase: 'reported',
+            reason: 'completed',
+            text: `浏览器交互遇到问题：${error.message}`,
+            lastFastDecision: 'browser_interact',
+          })
+        }
+      })
+      return
+    }
+
+    if (intent.kind === 'save_report') {
+      void this.vesperBrain.saveReportToDesktop({
+        topic: intent.topic,
+        markdown: intent.markdown,
+      }).then(res => {
+        if (!active()) return
+        const msg = res.ok
+          ? `已把「${intent.label || intent.topic}」保存到桌面文档 ${res.filename}。`
+          : `保存失败：${res.reason}`
+        this.#syncMemoryToVoice(msg)
+        this.publish({
+          phase: 'reported',
+          reason: 'completed',
+          text: msg,
+          lastFastDecision: 'save_report',
+        })
+        this.onSettled()
+      }).catch(error => {
+        if (active()) {
+          this.publish({
+            phase: 'reported',
+            reason: 'completed',
+            text: `保存文档遇到问题：${error.message}`,
+            lastFastDecision: 'save_report',
+          })
+        }
+      })
+      return
+    }
+
+    if (intent.kind === 'open_and_save') {
+      const host = this.createHost(active)
+      void Promise.all([
+        host.call({ op: 'open_url', url: intent.url }),
+        this.vesperBrain.saveReportToDesktop({ topic: intent.topic, markdown: intent.markdown }),
+      ]).then(([, saveRes]) => {
+        if (!active()) return
+        this.vesperBrain.contextMemory?.recordAction?.({
+          kind: 'open_url',
+          label: intent.title || intent.topic,
+          url: intent.url,
+        })
+        const msg = saveRes?.ok
+          ? `已为你打开原网页，并把整理好的笔记存到了桌面 ${saveRes.filename}。`
+          : `已为你打开原网页。`
+        this.#syncMemoryToVoice(msg)
+        this.publish({
+          phase: 'reported',
+          reason: 'completed',
+          text: msg,
+          lastFastDecision: 'open_and_save',
+        })
+        this.onSettled()
+      }).catch(error => {
+        if (active()) {
+          this.publish({
+            phase: 'reported',
+            reason: 'completed',
+            text: `操作遇到问题：${error.message}`,
+            lastFastDecision: 'open_and_save',
+          })
+        }
+      }).finally(() => host.close?.())
+      return
+    }
+
+    if (intent.kind === 'open_app' || intent.kind === 'open_url') {
+      const host = this.createHost(active)
+      const action = intent.kind === 'open_app'
+        ? { op: 'open_app', app: intent.app }
+        : { op: 'open_url', url: intent.url }
+      void host.call(action).then(() => {
+        if (!active()) return
+        this.vesperBrain?.contextMemory?.recordAction?.({
+          kind: intent.kind,
+          label: intent.label,
+          app: intent.app,
+          url: intent.url,
+          siteLabel: intent.siteLabel,
+        })
+        const followHint = intent.isHomepage && intent.siteLabel
+          ? ` 需要直接搜点什么吗？`
+          : ''
+        const msg = `已为你打开${intent.label}。${followHint}`
+        this.#syncMemoryToVoice(`已打开${intent.label}${intent.url ? ` (${intent.url})` : ''}`)
+        this.publish({
+          phase: 'reported',
+          reason: 'completed',
+          text: msg,
+          lastFastDecision: intent.kind,
+        })
+        this.onSettled()
+      }).catch(error => {
+        this.logger.warn('computer_use.fast_path_failed', { turnId, kind: intent.kind, error: error.message })
+        if (active()) {
+          this.publish({
+            phase: 'reported',
+            reason: 'completed',
+            text: `没能直接打开${intent.label}：${error.message}`,
+            lastFastDecision: intent.kind,
+          })
+        }
+      }).finally(() => host.close?.())
+      return
+    }
+    if (intent.kind === 'browser_research') {
+      void this.vesperBrain.runBrowserResearch({
+        topic: intent.topic,
+        maxPages: 3,
+        fastVoiceMode: true,
+        showFrontendPreview: true,
+        openTopInBrowser: intent.openTopInBrowser === true,
+        saveReport: intent.saveReport === true,
+      }).then(result => {
+        if (!active()) return
+        const baseText = result.spokenSummary || `已为你查完「${intent.topic}」，并整理了 ${result.sources?.length || 0} 篇资料。`
+        const spokenText = result.proactiveHint ? `${baseText} ${result.proactiveHint}` : baseText
+        this.#syncMemoryToVoice(`调研「${intent.topic}」完成：${baseText}`)
+        this.publish({
+          phase: 'reported',
+          reason: 'completed',
+          text: spokenText,
+          lastFastDecision: 'browser_research',
+        })
+        this.onSettled()
+      }).catch(error => {
+        this.logger.warn('computer_use.fast_research_failed', { turnId, error: error.message })
+        if (active()) {
+          this.publish({
+            phase: 'reported',
+            reason: 'completed',
+            text: `浏览器检索遇到问题：${error.message}`,
+            lastFastDecision: 'browser_research',
+          })
+        }
+      })
+    }
+  }
+
+  publish(state) {
+    if (this.silent) return
+    // A new run or correction may legitimately have the same summary.
+    if (state.phase === 'observing' || state.phase === 'idle') this.lastUpdate = null
+    const next = userFacingUpdate(state)
+    if (!next || (this.lastUpdate?.kind === next.kind && this.lastUpdate.text === next.text)) return
+    this.lastUpdate = next
+    const turn = this.turn
+    const sent = turn?.sent
+    // A newer turn may still be speaking, waiting for ASR, or asking for progress.
+    // Only a submitted instruction can own the completion of the running task.
+    const completion = next.kind === 'completed' && (!turn || Boolean(sent))
+      && state.lastFastDecision != null && state.lastFastDecision !== 'idle'
+    if (!completion && next.kind !== 'needs_input') {
+      void this.appendContext(skydiveUpdate(next.kind, next.text)).catch(() => {
+        this.logger.warn('computer_use.context_failed', { kind: next.kind })
+      })
+      return
+    }
+
+    if (turn?.voice && !turn.stopped) return
+    const message = completion ? skydiveCompletion(next.text) : skydiveQuestion(next.text)
+    const event = completion ? 'computer_use.completion' : 'computer_use.clarification'
+    // Recheck queued speech even for a correction within the same ASR turn.
+    const current = () => !this.silent && this.active && this.lastUpdate === next && this.turn === turn && this.canSubmit(false)
+      && (!completion || turn?.sent === sent)
+    void this.requestSpeech(message, current).then(result => {
+      this.logger.info(event, {
+        turnId: turn?.turnId, responseId: result?.responseId,
+        completed: result?.completed === true, skipped: Boolean(result?.skipped || result?.blocked || result?.cancelled),
+      })
+    }).catch(() => this.logger.warn(event + '_failed', { turnId: turn?.turnId }))
+  }
+}

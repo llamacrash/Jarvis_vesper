@@ -1,0 +1,31 @@
+qwen-audio-agent
+Copyright 2026 qwen-audio-agent contributors
+
+This product includes software developed by third-party open-source projects.
+See THIRD_PARTY_NOTICES.md for the primary component notices.
+
+---
+
+Vesper (Jarvis_vesper)
+Copyright 2027 llamacrash
+
+This repository is a derivative work modified from QwenAudio/qwen-audio-agent
+(https://github.com/QwenAudio/qwen-audio-agent), licensed under the Apache
+License, Version 2.0.
+
+In accordance with Section 4(b) of the Apache License, Version 2.0, major
+modifications introduced in Vesper include:
+- Windows native Skydive desktop control bridge and Win32/UIA worker
+  (packages/skydive/desktop/win-input-bridge.mjs,
+   packages/skydive/native/win-desktop-worker.py)
+- Vesper Super Brain four-track execution engine: fast semantic router,
+  OS coder, CDP accessibility-tree browser agent, context memory, and
+  L0-L3 ActionGuard safety layer (packages/vesper-engine/, server/src/vesper/,
+  server/src/safety/)
+- Local offline wake-word support ("Vesper") via sherpa-onnx
+- Redesigned minimalist obsidian two-pane desktop Settings UI, streamlined
+  one-key onboarding flow, compact floating orb chrome, and Vesper branding
+
+Disclaimer: Vesper (Jarvis_vesper) is an independent open-source derivative
+project and is not affiliated with, sponsored by, or an official product of
+Qwen, Alibaba Cloud, or OpenAI.

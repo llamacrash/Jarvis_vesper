@@ -1,0 +1,16 @@
+{
+  "appId": "com.vesper.agent",
+  "appName": "Vesper",
+  "webDir": "dist",
+  "loggingBehavior": "none",
+  "server": {
+    "hostname": "vesper.local",
+    "iosScheme": "capacitor",
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}
