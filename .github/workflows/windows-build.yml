@@ -1,0 +1,45 @@
+name: Windows build
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to upload artifacts to
+        required: true
+        default: v1.0.0
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build Windows NSIS installer (unsigned)
+        run: npm run desktop:build:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Upload to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --verify-tag --title "Vesper 1.0.0" --notes "Vesper 1.0.0"
+          fi
+          FILES=$(ls dist/desktop/*.exe dist/desktop/*.exe.blockmap dist/desktop/latest.yml 2>/dev/null || true)
+          if [ -z "$FILES" ]; then
+            echo "no Windows artifacts found" >&2
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" $FILES --clobber
