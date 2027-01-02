@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Vesper 设置</title>
+  <link rel="stylesheet" href="./settings.css">
+  <script src="./settings.js" defer></script>
+</head>
+<body>
+  <header class="titlebar">
+    <h1>Vesper 设置</h1>
+    <span class="version-tag">2.0 · Skydive 单脑</span>
+  </header>
+
+  <form id="settings-form" class="content">
+    <section class="group">
+      <h2>主大脑模型</h2>
+      <p class="hint">统一负责看屏理解、原生工具调用与回复，支持阿里云百炼、DeepSeek、OpenAI 及兼容接口。</p>
+
+      <label class="field">
+        <span>模型</span>
+        <select id="brainModelSelect"></select>
+      </label>
+
+      <label class="field" id="customModelField" hidden>
+        <span>自定义模型 ID</span>
+        <input id="brainModelCustom" type="text" placeholder="例如 claude-sonnet-4-5 / gpt-5 / qwen4-max">
+      </label>
+
+      <label class="field">
+        <span>接口地址 (Base URL)</span>
+        <input id="brainBaseUrl" type="url" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1">
+      </label>
+
+      <label class="field">
+        <span>API Key</span>
+        <input id="brainApiKey" type="password" placeholder="已配置，留空保持不变">
+      </label>
+    </section>
+
+    <section class="group">
+      <h2>语音唤醒与纯转写 (ASR)</h2>
+      <p class="hint">平时由本地零费用模型监听唤醒词，唤醒后才开启云端纯转写，避免环境视频声误触发。</p>
+
+      <label class="toggle-row">
+        <div>
+          <strong>本地语音唤醒</strong>
+          <small>待机时说 “Vesper” 即可唤醒，0 云端费用</small>
+        </div>
+        <input id="wakeWordEnabled" type="checkbox">
+      </label>
+
+      <div class="grid-2">
+        <label class="field">
+          <span>唤醒快捷键</span>
+          <input id="wakeShortcut" type="text" placeholder="Alt+Space">
+        </label>
+        <label class="field">
+          <span>待机回收时长（秒）</span>
+          <input id="activeWindowSeconds" type="number" min="5" max="60">
+        </label>
+      </div>
+
+      <label class="field">
+        <span>实时 ASR 模型</span>
+        <input id="asrModel" type="text" placeholder="qwen3-asr-flash-realtime">
+      </label>
+
+      <label class="field">
+        <span>实时 ASR 服务地址 (WSS)</span>
+        <input id="asrUrl" type="text" placeholder="wss://dashscope.aliyuncs.com/api-ws/v1/realtime">
+      </label>
+    </section>
+
+    <div id="status-msg" class="status-msg" role="status" hidden></div>
+
+    <footer class="actions">
+      <button id="test-btn" class="btn secondary" type="button">测试连接</button>
+      <button id="save-btn" class="btn primary" type="submit">保存并生效</button>
+    </footer>
+  </form>
+</body>
+</html>

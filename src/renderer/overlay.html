@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+  <title>Vesper Overlay</title>
+  <style>
+    :root {
+      --phase-color: #ff5a36;
+    }
+    html.capture-masked,
+    html.capture-masked * {
+      opacity: 0 !important;
+      transition: none !important;
+      animation: none !important;
+    }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      pointer-events: none;
+      font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    [data-kind="move"] { --phase-color: #ffffff; }
+    [data-kind="click"] { --phase-color: #ff5a36; }
+    [data-kind="type"] { --phase-color: #f5c97b; }
+
+    #cursor {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 10;
+      opacity: 0;
+      transform: translate3d(-80px, -80px, 0);
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
+      will-change: transform, opacity;
+    }
+    #cursor.visible { opacity: 1; }
+    #cursor svg {
+      width: 24px;
+      height: 24px;
+      display: block;
+      filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.42));
+    }
+    #cursor-fill {
+      fill: var(--phase-color);
+      transition: fill 140ms ease;
+    }
+    #cursor-tag {
+      position: absolute;
+      top: 18px;
+      left: 16px;
+      max-width: 200px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(18, 20, 26, 0.56);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #ffffff;
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+    }
+    #cursor-tag:empty { display: none; }
+    #cursor.flip-x #cursor-tag { left: auto; right: 12px; }
+    #cursor.flip-y #cursor-tag { top: auto; bottom: 20px; }
+
+    .ring {
+      position: fixed;
+      width: 22px;
+      height: 22px;
+      margin-left: -11px;
+      margin-top: -11px;
+      border-radius: 50%;
+      border: 2px solid var(--phase-color);
+      background: color-mix(in srgb, var(--phase-color) 18%, transparent);
+      z-index: 9;
+      opacity: 0;
+      animation: tap 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes tap {
+      0% { transform: scale(0.45); opacity: 0.92; }
+      100% { transform: scale(2.15); opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #cursor { transition: opacity 100ms linear; }
+      .ring { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="cursor" data-kind="click">
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path id="cursor-fill" d="M4.2 2.8L19.4 12.1L12.6 13.7L9.3 20.2L4.2 2.8Z" stroke="#ffffff" stroke-width="1.65" stroke-linejoin="round" />
+    </svg>
+    <span id="cursor-tag"></span>
+  </div>
+  <script>
+    const cursorEl = document.getElementById('cursor')
+    const tagEl = document.getElementById('cursor-tag')
+    let hideTimer = null
+
+    window.__vesperOverlay = {
+      setMasked(masked) {
+        document.documentElement.classList.toggle('capture-masked', Boolean(masked))
+      },
+      showAction({ x, y, kind = 'click', label = '' }) {
+        clearTimeout(hideTimer)
+        if (typeof x === 'number' && typeof y === 'number') {
+          cursorEl.dataset.kind = kind
+          cursorEl.classList.toggle('flip-x', x > window.innerWidth - 220)
+          cursorEl.classList.toggle('flip-y', y > window.innerHeight - 80)
+          cursorEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`
+          cursorEl.classList.add('visible')
+          tagEl.textContent = label || ''
+          if (kind === 'click') {
+            const ring = document.createElement('div')
+            ring.className = 'ring'
+            ring.dataset.kind = kind
+            ring.style.left = `${Math.round(x)}px`
+            ring.style.top = `${Math.round(y)}px`
+            document.body.appendChild(ring)
+            setTimeout(() => ring.remove(), 400)
+          }
+        }
+        hideTimer = setTimeout(() => cursorEl.classList.remove('visible'), 2200)
+      },
+      hide() {
+        clearTimeout(hideTimer)
+        cursorEl.classList.remove('visible')
+      },
+    }
+  </script>
+</body>
+</html>
