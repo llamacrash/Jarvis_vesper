@@ -18,6 +18,7 @@ import { RealtimeInputRuntime } from './realtime-input-runtime.mjs'
 import { acceptsPlaybackReceipt, RealtimePresentationRuntime } from './realtime-presentation-runtime.mjs'
 import { RealtimeTurnState } from './realtime-turn-state.mjs'
 import { clientVoiceCapabilities } from '../client/active-voice-clients.mjs'
+import { isSubtitleOnlyMode, setSubtitleOnlyMode } from './providers/dashscope.mjs'
 import { RealtimeProviderSession } from './realtime-provider-session.mjs'
 import { VisualInputBuffer } from './visual-input-buffer.mjs'
 import { RealtimeRecoveryContext } from './realtime-recovery-context.mjs'
@@ -94,10 +95,74 @@ export function createRealtimeSessionRuntime({
   let presentationRuntime
   let interaction
   const interactionByTurn = new Map()
+  const postHostMessage = payload => {
+    try {
+      if (process.parentPort && typeof process.parentPort.postMessage === 'function') {
+        process.parentPort.postMessage(payload)
+      } else if (typeof process.send === 'function') {
+        process.send(payload)
+      }
+    } catch { /* IPC mirror is best-effort */ }
+  }
+  const mirrorHudEvent = event => {
+    if (!event?.type) return
+    if (event.type === GatewayServerEvent.TRANSCRIPT_DELTA || event.type === GatewayServerEvent.TRANSCRIPT_FINAL) {
+      postHostMessage({
+        type: 'vesper-hud-stream',
+        kind: event.type === GatewayServerEvent.TRANSCRIPT_FINAL ? 'transcript_final' : 'transcript_delta',
+        role: event.role || 'assistant',
+        content: String(event.content || ''),
+        replace: event.replace === true,
+        turnId: event.turnId || '',
+      })
+    } else if (event.type === GatewayServerEvent.VOICE_STATE) {
+      postHostMessage({
+        type: 'vesper-hud-stream',
+        kind: 'voice_state',
+        state: event.state || 'idle',
+      })
+    } else if (event.type === GatewayServerEvent.VOICE_CONNECTION) {
+      postHostMessage({
+        type: 'vesper-hud-stream',
+        kind: 'connection',
+        state: event.state || '',
+        message: event.message || '',
+      })
+    } else if (event.type === GatewayServerEvent.ERROR && event.message) {
+      postHostMessage({
+        type: 'vesper-hud-stream',
+        kind: 'error',
+        message: String(event.message),
+      })
+    }
+  }
+  const handleHostControlMessage = msg => {
+    if (msg?.type !== 'vesper-set-subtitle-only') return
+    const next = setSubtitleOnlyMode(Boolean(msg.enabled))
+    try {
+      const fe = realtimeSession?.frontend
+      if (fe?.ready && fe?.protocol?.sessionUpdate && typeof fe.send === 'function') {
+        fe.send(fe.protocol.sessionUpdate({
+          modalities: next ? ['text'] : ['text', 'audio'],
+        }))
+      }
+    } catch {}
+    postHostMessage({ type: 'vesper-hud-stream', kind: 'subtitle_only', enabled: next })
+  }
+  const onParentPortMessage = event => handleHostControlMessage(event?.data ?? event)
+  if (process.parentPort && typeof process.parentPort.on === 'function') {
+    process.parentPort.on('message', onParentPortMessage)
+  } else if (typeof process.on === 'function' && typeof process.send === 'function') {
+    process.on('message', handleHostControlMessage)
+  }
   const emit = event => {
     if (closed) return
     if (event.type === GatewayServerEvent.PLAYBACK_CLEAR) {
       presentationRuntime?.clearPlayback({ reason: event.reason })
+    }
+    mirrorHudEvent(event)
+    if (isSubtitleOnlyMode() && event.type === GatewayServerEvent.AUDIO_DELTA) {
+      return
     }
     send(event)
   }
@@ -1558,6 +1623,11 @@ export function createRealtimeSessionRuntime({
     close() {
       if (closed) return
       closed = true
+      if (process.parentPort && typeof process.parentPort.off === 'function') {
+        process.parentPort.off('message', onParentPortMessage)
+      } else if (typeof process.off === 'function') {
+        process.off('message', handleHostControlMessage)
+      }
       interaction?.close('disconnect')
       interactionByTurn.clear()
       realtimeEventListeners.clear()

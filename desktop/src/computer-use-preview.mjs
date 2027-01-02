@@ -30,7 +30,12 @@ const channels = {
   capture: 'vesper:computer-use-preview-capture',
   captured: 'vesper:computer-use-preview-captured',
   missionAction: 'vesper:vesper-mission-action',
+  toggleSubtitleOnly: 'vesper:toggle-subtitle-only',
+  stopAll: 'vesper:stop-all-actions',
 }
+
+const COMPACT_DOCK_SIZE = Object.freeze({ width: 328, height: 126 })
+const EXPANDED_DOCK_SIZE = Object.freeze({ width: 328, height: 306 })
 
 const isWindowId = id => Number.isInteger(id) && id > 0 && id <= 0xffffffff
 const isFrameData = data => typeof data === 'string'
@@ -44,14 +49,40 @@ export function previewWindowSource(sources, windowId) {
 
 export class ComputerUsePreview {
   constructor({ BrowserWindow, desktopCapturer, ipcMain, systemPreferences,
-    getOrb, getSkin, onAppearanceChange, onMissionAction, canDock, reserveDock, translate, logger }) {
+    getOrb, getSkin, onAppearanceChange, onMissionAction, onToggleSubtitleOnly, onStopAll,
+    subtitleDockEnabled = false, subtitleOnly = false,
+    canDock, reserveDock, translate, logger }) {
     Object.assign(this, { BrowserWindow, desktopCapturer, systemPreferences,
-      getOrb, getSkin, onAppearanceChange, onMissionAction, canDock, reserveDock, translate, logger })
+      getOrb, getSkin, onAppearanceChange, onMissionAction, onToggleSubtitleOnly, onStopAll,
+      canDock, reserveDock, translate, logger })
+    this.subtitleDockEnabled = Boolean(subtitleDockEnabled)
+    this.subtitleOnly = Boolean(subtitleOnly)
     this.connections = new Set()
     this.captures = new Map()
     this.captureSequence = 0
     this.previewRequested = true
     this.missions = []
+    this.lastReservedSize = null
+    this.subtitle = {
+      userLine: '',
+      assistantLine: '',
+      assistantDraft: '',
+      turnId: '',
+      voiceState: 'idle',
+      connectionState: '',
+      error: '',
+    }
+    this.pixel = {
+      streaming: false,
+      image: null,
+      cursor: null,
+      cursorSeq: 0,
+      label: '',
+      phase: 'idle',
+      telemetry: '',
+      windowTitle: '',
+      startedAt: 0,
+    }
     ipcMain.handle(channels.load, event => (
       event.sender === this.getOrb()?.webContents ? this.activity() : null
     ))
@@ -88,6 +119,192 @@ export class ComputerUsePreview {
       if (event.sender !== this.window?.webContents || !payload) return
       this.onMissionAction?.(payload)
     })
+    ipcMain.on(channels.toggleSubtitleOnly, event => {
+      if (event.sender !== this.window?.webContents) return
+      this.onToggleSubtitleOnly?.()
+    })
+    ipcMain.on(channels.stopAll, event => {
+      if (event.sender !== this.window?.webContents) return
+      this.onStopAll?.()
+    })
+  }
+
+  setSubtitleOnly(enabled) {
+    this.subtitleOnly = Boolean(enabled)
+    this.renderFrame()
+  }
+
+  showDock() {
+    this.previewRequested = true
+    this.refresh()
+  }
+
+  updateSubtitle(event) {
+    if (!event || typeof event !== 'object') return
+    if (event.kind === 'subtitle_only') {
+      this.subtitleOnly = Boolean(event.enabled)
+      this.renderFrame()
+      return
+    }
+    if (event.kind === 'transcript_delta') {
+      const text = String(event.content || '')
+      if (!text) return
+      this.subtitle.error = ''
+      if (event.role === 'user') {
+        this.subtitle.userLine = event.replace
+          ? text.trim()
+          : `${this.subtitle.userLine}${text}`.slice(-240)
+      } else {
+        const turnId = String(event.turnId || '')
+        if (turnId && turnId !== this.subtitle.turnId) {
+          this.subtitle.turnId = turnId
+          this.subtitle.assistantDraft = ''
+        }
+        this.subtitle.assistantDraft = `${this.subtitle.assistantDraft}${text}`.slice(-600)
+        this.subtitle.assistantLine = this.subtitle.assistantDraft
+      }
+      if (this.subtitleDockEnabled) this.previewRequested = true
+      this.refresh()
+      return
+    }
+    if (event.kind === 'transcript_final') {
+      const text = String(event.content || '').trim()
+      if (!text) return
+      this.subtitle.error = ''
+      if (event.role === 'user') {
+        this.subtitle.userLine = text.slice(-240)
+      } else {
+        this.subtitle.assistantLine = text.slice(-600)
+        this.subtitle.assistantDraft = ''
+      }
+      if (this.subtitleDockEnabled) this.previewRequested = true
+      this.refresh()
+      return
+    }
+    if (event.kind === 'voice_state') {
+      this.subtitle.voiceState = String(event.state || 'idle')
+      if (this.subtitle.voiceState === 'listening') {
+        this.subtitle.error = ''
+        if (this.subtitleDockEnabled) this.previewRequested = true
+      }
+      this.refresh()
+      return
+    }
+    if (event.kind === 'connection') {
+      this.subtitle.connectionState = String(event.state || '')
+      if (event.state === 'unavailable' && event.message) {
+        this.subtitle.error = String(event.message)
+      } else if (event.state === 'ready' || event.state === 'connected') {
+        this.subtitle.error = ''
+      }
+      this.refresh()
+      return
+    }
+    if (event.kind === 'error' && event.message) {
+      this.subtitle.error = String(event.message)
+      if (this.subtitleDockEnabled) this.previewRequested = true
+      this.refresh()
+    }
+  }
+
+  receivePixelPreview(event) {
+    if (!event || typeof event !== 'object') return
+    if (event.type === 'start') {
+      clearTimeout(this.pixelIdleTimer)
+      this.pixel.streaming = true
+      this.pixel.phase = 'observing'
+      this.pixel.label = String(event.label || '正在查看屏幕')
+      this.pixel.startedAt = Date.now()
+      this.pixel.telemetry = 'LIVE'
+      this.previewRequested = true
+      this.refresh()
+      return
+    }
+    if (event.type === 'live_frame') {
+      clearTimeout(this.pixelIdleTimer)
+      if (typeof event.image === 'string' && event.image.startsWith('data:image/')) {
+        this.pixel.image = event.image
+      }
+      if (typeof event.windowTitle === 'string' && event.windowTitle) {
+        this.pixel.windowTitle = event.windowTitle.slice(0, 120)
+      }
+      if (typeof event.nx === 'number' && typeof event.ny === 'number') {
+        const recentAction = this.pixel.cursor && (Date.now() - (this.pixel.cursor.at || 0)) < 700
+        if (!recentAction) {
+          this.pixel.cursor = {
+            nx: event.nx,
+            ny: event.ny,
+            kind: 'move',
+            label: this.pixel.cursor?.label || '',
+            seq: this.pixel.cursorSeq,
+            at: 0,
+          }
+        }
+      }
+      if (this.pixel.streaming && this.pixel.startedAt) {
+        this.pixel.telemetry = `${((Date.now() - this.pixel.startedAt) / 1000).toFixed(1)}s`
+      } else {
+        this.schedulePixelCollapse(8_000)
+      }
+      this.previewRequested = true
+      this.refresh()
+      return
+    }
+    if (event.type === 'action') {
+      clearTimeout(this.pixelIdleTimer)
+      this.pixel.phase = String(event.phase || 'acting')
+      this.pixel.label = String(event.label || event.op || '正在操作')
+      if (typeof event.nx === 'number' && typeof event.ny === 'number') {
+        this.pixel.cursor = {
+          nx: event.nx,
+          ny: event.ny,
+          kind: event.phase || 'click',
+          label: String(event.label || '').slice(0, 18),
+          seq: ++this.pixel.cursorSeq,
+          at: Date.now(),
+        }
+      }
+      if (!this.pixel.streaming) {
+        this.schedulePixelCollapse(8_000)
+      }
+      this.previewRequested = true
+      this.refresh()
+      return
+    }
+    if (event.type === 'stop') {
+      this.pixel.streaming = false
+      this.pixel.phase = 'completed'
+      this.pixel.label = '操作已完成'
+      if (this.pixel.startedAt) {
+        this.pixel.telemetry = `${((Date.now() - this.pixel.startedAt) / 1000).toFixed(1)}s`
+        this.pixel.startedAt = 0
+      }
+      this.schedulePixelCollapse(7_000)
+      this.refresh()
+    }
+  }
+
+  schedulePixelCollapse(delayMs = 7_000) {
+    clearTimeout(this.pixelIdleTimer)
+    this.pixelIdleTimer = setTimeout(() => {
+      if (this.pixel.streaming) return
+      this.pixel.image = null
+      this.pixel.cursor = null
+      this.pixel.label = ''
+      this.pixel.phase = 'idle'
+      this.pixel.telemetry = ''
+      this.refresh()
+    }, delayMs)
+    this.pixelIdleTimer.unref?.()
+  }
+
+  isExpanded() {
+    return Boolean(this.current || this.missions?.length || this.pixel.streaming || this.pixel.image)
+  }
+
+  desiredDockSize() {
+    if (!this.subtitleDockEnabled) return null
+    return this.isExpanded() ? EXPANDED_DOCK_SIZE : COMPACT_DOCK_SIZE
   }
 
   updateMissions(missions = []) {
@@ -210,6 +427,15 @@ export class ComputerUsePreview {
         previewOpen: Boolean(this.window),
       }
     }
+    if (this.pixel.streaming || this.pixel.image) {
+      return {
+        app: 'Skydive',
+        windowTitle: this.pixel.windowTitle || '',
+        phase: this.pixel.phase || 'observing',
+        label: this.pixel.label || 'Skydive 桌面操控中',
+        previewOpen: Boolean(this.window),
+      }
+    }
     if (this.missions?.length) {
       const active = this.missions.filter(m => m.status === 'running' || m.status === 'preview')
       const latest = active.at(-1) || this.missions.at(-1)
@@ -224,15 +450,44 @@ export class ComputerUsePreview {
     return null
   }
 
+  dockStatus() {
+    const act = this.activity()
+    if (act) return { label: act.label, phase: act.phase }
+    if (this.subtitle.error) return { label: '服务提示', phase: 'failed' }
+    if (this.subtitle.voiceState === 'listening') return { label: '正在聆听…', phase: 'listening' }
+    if (this.subtitle.voiceState === 'processing') return { label: '正在思考…', phase: 'processing' }
+    if (this.subtitle.voiceState === 'speaking') {
+      return { label: this.subtitleOnly ? '实时字幕' : '正在回复…', phase: 'completed' }
+    }
+    return {
+      label: 'Vesper 就绪',
+      phase: 'idle',
+    }
+  }
+
   refresh() {
-    const hasContent = Boolean(this.current || this.missions?.length)
+    const hasContent = Boolean(
+      this.subtitleDockEnabled || this.current || this.missions?.length || this.pixel.streaming || this.pixel.image,
+    )
     if (this.previewRequested && hasContent && this.canDock()) {
+      const desiredSize = this.desiredDockSize()
       if (!this.window) {
-        const bounds = this.reserveDock(true)
-        if (bounds) this.openWindow(bounds)
+        const bounds = desiredSize ? this.reserveDock(true, desiredSize) : this.reserveDock(true)
+        if (bounds) {
+          this.lastReservedSize = desiredSize
+          this.openWindow(bounds)
+        }
+      } else if (
+        desiredSize
+        && (this.lastReservedSize?.width !== desiredSize.width || this.lastReservedSize?.height !== desiredSize.height)
+      ) {
+        this.lastReservedSize = desiredSize
+        const bounds = this.reserveDock(true, desiredSize)
+        if (bounds) this.reposition(bounds)
       }
       this.renderFrame()
     } else {
+      this.lastReservedSize = null
       this.closeWindow()
     }
     const orb = this.getOrb()
@@ -361,7 +616,8 @@ export class ComputerUsePreview {
     const window = this.window
     const current = this.current
     const missions = this.missions || []
-    if (!this.previewReady || !window || (!current && !missions.length)) return
+    const expanded = this.isExpanded()
+    if (!this.previewReady || !window || (!this.subtitleDockEnabled && !expanded)) return
     const key = current?.windowId ?? null
     if (key && this.source?.key !== key) {
       const source = { key, id: null }
@@ -372,14 +628,27 @@ export class ComputerUsePreview {
         this.renderFrame()
       }).catch(() => { /* the latest captured frame is still available */ })
     }
-    const { label, phase } = this.activity()
+    const { label, phase } = this.dockStatus()
     const missionPreview = [...missions].reverse().find(m => m.previewImage)?.previewImage || null
-    const effectiveImage = current?.image || missionPreview
+    const effectiveImage = current?.image || this.pixel.image || missionPreview
     const snapshotLabel = effectiveImage ? '最近画面'
       : current?.windowId && process.platform === 'darwin' && this.systemPreferences.getMediaAccessStatus('screen') !== 'granted'
         ? '需要屏幕录制权限' : '等待窗口画面'
+    const running = Boolean(
+      this.pixel.streaming
+      || current?.phase === 'running'
+      || missions.some(m => m.status === 'running' || m.status === 'preview'),
+    )
     window.webContents.send(channels.frame, {
       label, phase, ...this.appearance(),
+      expanded,
+      streaming: this.pixel.streaming,
+      running,
+      telemetry: this.pixel.telemetry || '',
+      cursor: this.pixel.cursor,
+      subtitleOnly: this.subtitleOnly,
+      userLine: this.subtitle.userLine,
+      assistantLine: this.subtitle.error || this.subtitle.assistantLine,
       image: effectiveImage,
       missions,
       sourceId: this.captureFor(window.webContents)?.sourceId ?? this.source?.id ?? null,
@@ -431,7 +700,14 @@ export class ComputerUsePreview {
 
   reset() {
     clearTimeout(this.missionIdleTimer)
+    clearTimeout(this.pixelIdleTimer)
     this.missions = []
+    this.pixel.streaming = false
+    this.pixel.image = null
+    this.pixel.cursor = null
+    this.pixel.label = ''
+    this.pixel.phase = 'idle'
+    this.pixel.telemetry = ''
     this.clearActivity()
     for (const capture of this.captures.values()) capture.finish(null)
     for (const socket of this.connections) socket.destroy()

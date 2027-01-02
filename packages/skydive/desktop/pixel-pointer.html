@@ -5,12 +5,12 @@
 <style>
   :root {
     color-scheme: dark;
-    --surface: rgba(18, 20, 25, 0.90);
-    --surface-border: rgba(255, 255, 255, 0.13);
-    --ink-primary: #f4f5f8;
-    --ink-secondary: rgba(226, 230, 238, 0.74);
-    --phase-color: #38bdf8;
-    --shadow-elevated: 0 12px 30px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.24);
+    --surface: rgba(17, 18, 20, 0.94);
+    --surface-border: rgba(255, 255, 255, 0.12);
+    --ink-primary: #f4f3ee;
+    --ink-secondary: #9a9890;
+    --phase-color: #f4f3ee;
+    --shadow-elevated: 0 12px 30px rgba(0, 0, 0, 0.40), 0 2px 6px rgba(0, 0, 0, 0.28);
   }
   html.capture-masked,
   html.capture-masked * {
@@ -36,12 +36,12 @@
     z-index: 2;
   }
 
-  /* Phase color palette for color-shifting cursor & HUD */
-  [data-phase="observing"], [data-phase="move"] { --phase-color: #38bdf8; }
-  [data-phase="click"] { --phase-color: #34d399; }
-  [data-phase="type"] { --phase-color: #a78bfa; }
-  [data-phase="scroll"], [data-phase="key"], [data-phase="open"] { --phase-color: #fbbf24; }
-  [data-phase="approval"] { --phase-color: #f59e0b; }
+  /* Precision Instrument palette — matte obsidian + Signal Vermilion (no generic AI cyan/purple) */
+  [data-phase="observing"], [data-phase="move"] { --phase-color: #f4f3ee; }
+  [data-phase="click"] { --phase-color: #ff5a36; }
+  [data-phase="type"] { --phase-color: #e5b869; }
+  [data-phase="scroll"], [data-phase="key"], [data-phase="open"] { --phase-color: #f4f3ee; }
+  [data-phase="approval"] { --phase-color: #ff5a36; }
 
   /* Smooth gliding Skydive color-shifting AI virtual cursor */
   #vesper-cursor {

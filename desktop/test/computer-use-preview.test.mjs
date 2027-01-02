@@ -264,3 +264,69 @@ test('close stays closed across frames and a late response cannot replace the cu
   assert.equal(secondWindow.sent.at(-1)[1].label, '已点击')
   assert.equal(Object.hasOwn(secondWindow.sent.at(-1)[1], 'windowTitle'), false)
 })
+
+test('supports docked Skydive subtitle bar, live video-stream expansion, and silent-TTS controls', t => {
+  const orb = new MockWindow({ x: 30, y: 40, width: 136, height: 124 })
+  const ipc = new EventEmitter()
+  ipc.handle = () => {}
+  const reserved = []
+  let toggled = 0
+  let stopped = 0
+  const preview = new ComputerUsePreview({
+    BrowserWindow: MockWindow,
+    desktopCapturer: { getSources: async () => [] },
+    systemPreferences: { getMediaAccessStatus: () => 'granted' },
+    ipcMain: ipc,
+    subtitleDockEnabled: true,
+    subtitleOnly: true,
+    onToggleSubtitleOnly: () => { toggled += 1 },
+    onStopAll: () => { stopped += 1 },
+    getOrb: () => orb,
+    getSkin: () => 'fluid',
+    canDock: () => true,
+    reserveDock: (visible, size) => {
+      reserved.push({ visible, size })
+      return visible ? { x: 10, y: 170, width: size?.width || 328, height: size?.height || 126 } : null
+    },
+    translate: label => label,
+    logger: { warn() {} },
+  })
+  t.after(() => preview.reset())
+
+  // 1. Compact subtitle dock opens immediately on refresh
+  preview.refresh()
+  const win = preview.window
+  assert.ok(win)
+  assert.deepEqual(reserved.at(-1), { visible: true, size: { width: 328, height: 126 } })
+  ipc.emit('vesper:computer-use-preview-ready', { sender: win.webContents })
+  let frame = win.sent.at(-1)[1]
+  assert.equal(frame.expanded, false)
+  assert.equal(frame.subtitleOnly, true)
+
+  // 2. Live user + assistant streaming subtitles render into dock
+  preview.updateSubtitle({ kind: 'transcript_delta', role: 'user', content: '打开B站', replace: true })
+  preview.updateSubtitle({ kind: 'transcript_delta', role: 'assistant', content: '好的，', turnId: 't1' })
+  preview.updateSubtitle({ kind: 'transcript_delta', role: 'assistant', content: '正在打开。', turnId: 't1' })
+  frame = win.sent.at(-1)[1]
+  assert.equal(frame.userLine, '打开B站')
+  assert.equal(frame.assistantLine, '好的，正在打开。')
+
+  // 3. Skydive start + live frame + action expands viewport to 316x298 and updates reticle
+  preview.receivePixelPreview({ type: 'start', label: '正在查看屏幕' })
+  assert.deepEqual(reserved.at(-1), { visible: true, size: { width: 328, height: 306 } })
+  preview.receivePixelPreview({ type: 'live_frame', image: 'data:image/jpeg;base64,ZmFrZQ==', nx: 0.5, ny: 0.4 })
+  preview.receivePixelPreview({ type: 'action', op: 'click', phase: 'click', label: '点击搜索框', nx: 0.62, ny: 0.25 })
+  frame = win.sent.at(-1)[1]
+  assert.equal(frame.expanded, true)
+  assert.equal(frame.streaming, true)
+  assert.equal(frame.running, true)
+  assert.equal(frame.image, 'data:image/jpeg;base64,ZmFrZQ==')
+  assert.equal(frame.cursor.kind, 'click')
+  assert.equal(frame.cursor.nx, 0.62)
+
+  // 4. Dock controls trigger toggle & emergency stop callbacks
+  ipc.emit('vesper:toggle-subtitle-only', { sender: win.webContents })
+  ipc.emit('vesper:stop-all-actions', { sender: win.webContents })
+  assert.equal(toggled, 1)
+  assert.equal(stopped, 1)
+})

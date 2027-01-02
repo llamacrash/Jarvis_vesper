@@ -56,8 +56,24 @@ function activeModelProfile() {
   return resolveDashScopeRealtimeModelProfile(connection.model, config.realtimeModelCatalogs)
 }
 
+let subtitleOnlyOverride = null
+
+export function isSubtitleOnlyMode() {
+  if (typeof subtitleOnlyOverride === 'boolean') return subtitleOnlyOverride
+  if (process.execArgv?.includes('--test') || process.env.NODE_TEST_CONTEXT) return false
+  return ['1', 'true', 'on', 'yes'].includes(String(process.env.VESPER_SUBTITLE_ONLY || '').trim().toLowerCase())
+}
+
+export function setSubtitleOnlyMode(enabled) {
+  subtitleOnlyOverride = Boolean(enabled)
+  return subtitleOnlyOverride
+}
+
 function responseModalities(profile) {
   const capabilities = profile.modelCapabilities
+  if (isSubtitleOnlyMode() && capabilities.textOutput) {
+    return ['text']
+  }
   return [
     capabilities.textOutput ? 'text' : null,
     capabilities.audioOutput ? 'audio' : null,

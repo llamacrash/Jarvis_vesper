@@ -3119,3 +3119,21 @@ test('rejects connect fast when speech-to-speech reports its single session slot
   )
   assert.equal(frontend.ready, false)
 })
+
+test('DashScope subtitle-only mode switches session and response modalities to text-only', async t => {
+  const { dashscopeProvider, isSubtitleOnlyMode, setSubtitleOnlyMode } = await import('../src/voice/providers/dashscope.mjs')
+  const prev = isSubtitleOnlyMode()
+  t.after(() => setSubtitleOnlyMode(prev))
+
+  setSubtitleOnlyMode(true)
+  assert.equal(isSubtitleOnlyMode(), true)
+  const textSession = dashscopeProvider.buildSession({ configured: false, agentContext: {} })
+  assert.deepEqual(textSession.modalities, ['text'])
+  assert.deepEqual(dashscopeProvider.buildSpeakResponse('你好').modalities, ['text'])
+  assert.deepEqual(dashscopeProvider.buildResultInjection('完成').response.modalities, ['text'])
+
+  setSubtitleOnlyMode(false)
+  assert.equal(isSubtitleOnlyMode(), false)
+  const audioSession = dashscopeProvider.buildSession({ configured: false, agentContext: {} })
+  assert.ok(audioSession.modalities.includes('audio'))
+})

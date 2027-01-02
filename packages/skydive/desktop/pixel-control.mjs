@@ -165,14 +165,64 @@ export async function captureObservation(desktopCapturer,{size,id,scaleFactor},c
   return frame
 }
 
-export function pixelHost({ screen, desktopCapturer, systemPreferences, globalShortcut, tray, onReady, onOverlayChange, onEmergency, onActivity,
+export function pixelHost({ screen, desktopCapturer, systemPreferences, globalShortcut, tray, onReady, onOverlayChange, onEmergency, onActivity, onPreviewEvent,
   platform = process.platform,
   input = inputBridge(onReady, onOverlayChange) }) {
   let active
   let registeredShortcut = null
+  let liveStreamTimer = null
+  let liveStreamBusy = false
   const emergencyShortcuts = platform === 'win32'
     ? ['Alt+Shift+Escape', 'CommandOrControl+Shift+Q', 'CommandOrControl+Alt+Escape']
     : ['CommandOrControl+Shift+Escape']
+  function stopLiveStream() {
+    if (liveStreamTimer) {
+      clearInterval(liveStreamTimer)
+      liveStreamTimer = null
+    }
+    liveStreamBusy = false
+  }
+  async function captureLivePreviewFrame(requireActive = true) {
+    if (!onPreviewEvent || typeof desktopCapturer?.getSources !== 'function') return
+    if (requireActive && !active) return
+    if (liveStreamBusy) return
+    liveStreamBusy = true
+    try {
+      const primary = screen.getPrimaryDisplay()
+      const { size } = primary
+      const scale = Math.min(1, 520 / Math.max(1, size.width), 325 / Math.max(1, size.height))
+      const width = Math.max(1, Math.round(size.width * scale))
+      const height = Math.max(1, Math.round(size.height * scale))
+      const sources = await desktopCapturer.getSources({
+        types: ['screen'],
+        thumbnailSize: { width, height },
+        fetchWindowIcons: false,
+      })
+      const match = sources.find(s => String(s.display_id) === String(primary.id)) ?? sources[0]
+      if (!match || (requireActive && !active)) return
+      const jpeg = match.thumbnail.toJPEG(66).toString('base64')
+      const cur = screen.getCursorScreenPoint?.()
+      const nx = cur && size.width ? Math.max(0, Math.min(1, (cur.x - (primary.bounds?.x || 0)) / size.width)) : null
+      const ny = cur && size.height ? Math.max(0, Math.min(1, (cur.y - (primary.bounds?.y || 0)) / size.height)) : null
+      onPreviewEvent({
+        type: 'live_frame',
+        image: `data:image/jpeg;base64,${jpeg}`,
+        nx,
+        ny,
+      })
+    } catch {} finally {
+      liveStreamBusy = false
+    }
+  }
+  function startLiveStream() {
+    stopLiveStream()
+    if (!onPreviewEvent || typeof desktopCapturer?.getSources !== 'function') return
+    void captureLivePreviewFrame(true)
+    liveStreamTimer = setInterval(() => {
+      void captureLivePreviewFrame(true)
+    }, 450)
+    liveStreamTimer.unref?.()
+  }
   function registerEmergencyShortcut() {
     for (const accelerator of emergencyShortcuts) {
       if (globalShortcut.register(accelerator, () => { stop(); onEmergency?.() })) {
@@ -183,10 +233,12 @@ export function pixelHost({ screen, desktopCapturer, systemPreferences, globalSh
     return null
   }
   function stop() {
+    stopLiveStream()
     if (!active) return
     active.child.off?.('exit',stop)
     active = null
     onActivity?.(false)
+    onPreviewEvent?.({ type: 'stop' })
     input.release()
     if (registeredShortcut) {
       globalShortcut.unregister(registeredShortcut)
@@ -203,6 +255,8 @@ export function pixelHost({ screen, desktopCapturer, systemPreferences, globalSh
       if (!registerEmergencyShortcut()) throw Error('Emergency stop shortcut unavailable')
       active = { child, id }
       onActivity?.(true)
+      onPreviewEvent?.({ type: 'start', label: '正在查看屏幕' })
+      startLiveStream()
       child.once?.('exit',stop)
       tray.setTitle(' · Vesper')
       void input.setHud?.({ mode: 'observing', title: '正在查看屏幕', detail: '按 Alt+Shift+Esc 随时接管' }).catch?.(() => {})
@@ -258,6 +312,20 @@ export function pixelHost({ screen, desktopCapturer, systemPreferences, globalSh
     }
     if (['hud', 'preview_handoff', 'uia_tree', 'active_window', 'open_app', 'open_url',
       'list_windows', 'focus_window', 'clipboard_read', 'clipboard_write', 'volume_control'].includes(action.op)) {
+      if (action.op === 'open_app' || action.op === 'open_url') {
+        onPreviewEvent?.({
+          type: 'action',
+          op: action.op,
+          phase: 'open',
+          label: action.label || (action.op === 'open_app' ? `打开 ${action.app}` : '打开网页'),
+        })
+        const result = await input.execute(action)
+        // Capture quick live confirmation frames so even <80ms fast-path
+        // launches appear visibly inside the Skydive live viewport.
+        setTimeout(() => { void captureLivePreviewFrame(false) }, 300).unref?.()
+        setTimeout(() => { void captureLivePreviewFrame(false) }, 1050).unref?.()
+        return result
+      }
       return input.execute(action)
     }
     const session = active
@@ -298,6 +366,15 @@ export function pixelHost({ screen, desktopCapturer, systemPreferences, globalSh
           isElevated: Boolean(winInfo.isElevated),
         }
       }
+      onPreviewEvent?.({
+        type: 'live_frame',
+        image: `data:image/jpeg;base64,${frame.data}`,
+        windowTitle: winInfo?.title || '',
+        width: frame.width,
+        height: frame.height,
+        nx: frame.width ? frame.x / frame.width : null,
+        ny: frame.height ? frame.y / frame.height : null,
+      })
       if (uiaSnapshot?.elements?.length) {
         const sf = primary.scaleFactor || 1
         const bx = primary.bounds?.x || 0
@@ -316,6 +393,19 @@ export function pixelHost({ screen, desktopCapturer, systemPreferences, globalSh
     }
     const view = session.view
     if (!view || display!==view.display || size.width!==view.w || size.height!==view.h) throw Error('Wait for updated display')
+    if (['click', 'move', 'drag', 'scroll', 'text', 'press', 'hotkey', 'uia_click', 'uia_set_text', 'batch'].includes(action.op)) {
+      const nx = typeof action.x === 'number' && view.width ? Math.max(0, Math.min(1, action.x / view.width)) : null
+      const ny = typeof action.y === 'number' && view.height ? Math.max(0, Math.min(1, action.y / view.height)) : null
+      onPreviewEvent?.({
+        type: 'action',
+        op: action.op,
+        phase: action.op === 'click' || action.op === 'uia_click' ? 'click'
+          : action.op === 'text' || action.op === 'uia_set_text' ? 'type' : 'move',
+        label: action.label || (action.op === 'text' ? `输入「${String(action.text || '').slice(0, 12)}」` : action.op),
+        nx,
+        ny,
+      })
+    }
     return input.execute(action,view)
   }
   return {

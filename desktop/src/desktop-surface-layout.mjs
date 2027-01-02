@@ -156,6 +156,8 @@ export function desktopSurfaceLayout({
   orbOffsetX,
   workArea,
   previewOpen = false,
+  previewWidth: requestedPreviewWidth = PREVIEW_WIDTH,
+  previewHeight: requestedPreviewHeight = PREVIEW_HEIGHT,
   silentRow = false,
   currentPreviewInset = 0,
 }) {
@@ -168,9 +170,9 @@ export function desktopSurfaceLayout({
   // Reserve the lower controls below the original orb, before any preview.
   const controlsInset = silentRow ? SILENT_ROW_INSET : 0
   const previewHeight = previewOpen
-    ? Math.max(0, Math.min(PREVIEW_HEIGHT, workArea.height - DESKTOP_ORB_HEIGHT - controlsInset - PREVIEW_GAP))
+    ? Math.max(0, Math.min(requestedPreviewHeight, workArea.height - DESKTOP_ORB_HEIGHT - controlsInset - PREVIEW_GAP))
     : 0
-  const previewWidth = previewHeight ? Math.min(PREVIEW_WIDTH, workArea.width) : 0
+  const previewWidth = previewHeight ? Math.min(requestedPreviewWidth, workArea.width) : 0
   const previewInset = controlsInset + (previewHeight ? previewHeight + PREVIEW_GAP : 0)
   const sideInset = Math.max(0, Math.floor((previewWidth - DESKTOP_ORB_WIDTH) / 2))
   const orbBounds = {

@@ -17,6 +17,7 @@ import {
 import {
   existsSync,
   readFileSync,
+  writeFileSync,
 } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -217,6 +218,41 @@ let desktopPreviewInset = 0
 let desktopPreviewBounds = null
 let desktopPreviewOrigin = null
 let desktopSurfaceMode = 'orb'
+let desktopSubtitleOnly = (() => {
+  try {
+    const raw = existsSync(runtimeEnvironment.configPath)
+      ? readFileSync(runtimeEnvironment.configPath, 'utf8')
+      : ''
+    const envVal = parseEnv(raw).VESPER_SUBTITLE_ONLY ?? process.env.VESPER_SUBTITLE_ONLY ?? ''
+    return ['1', 'true', 'on', 'yes'].includes(String(envVal).trim().toLowerCase())
+  } catch {
+    return false
+  }
+})()
+
+function persistSubtitleOnly(enabled) {
+  try {
+    const path = runtimeEnvironment.configPath
+    const current = existsSync(path) ? readFileSync(path, 'utf8') : ''
+    const value = enabled ? '1' : '0'
+    const next = /^VESPER_SUBTITLE_ONLY\s*=/m.test(current)
+      ? current.replace(/^VESPER_SUBTITLE_ONLY\s*=.*$/m, `VESPER_SUBTITLE_ONLY=${value}`)
+      : `${current.replace(/\s*$/, '')}\nVESPER_SUBTITLE_ONLY=${value}\n`
+    writeFileSync(path, next, 'utf8')
+    process.env.VESPER_SUBTITLE_ONLY = value
+  } catch (error) {
+    logger.warn('desktop.persist_subtitle_only_failed', { error })
+  }
+}
+
+function setDesktopSubtitleOnly(next) {
+  desktopSubtitleOnly = Boolean(next)
+  computerUsePreview.setSubtitleOnly(desktopSubtitleOnly)
+  embeddedGateway?.child?.postMessage({ type: 'vesper-set-subtitle-only', enabled: desktopSubtitleOnly })
+  persistSubtitleOnly(desktopSubtitleOnly)
+  createTray()
+  logger.info('desktop.subtitle_only_changed', { enabled: desktopSubtitleOnly })
+}
 let reconnectTimer = null
 let embeddedGateway = null
 let borrowedGatewayOrigin = ''
@@ -266,6 +302,7 @@ function ensurePixelHost() {
     screen, desktopCapturer, systemPreferences, globalShortcut,
     onOverlayChange: fields => logger.info('computer_use.overlay_change', fields),
     onEmergency: () => switchComputerMode(false, 'emergency_stop'),
+    onPreviewEvent: event => computerUsePreview.receivePixelPreview(event),
     onActivity: working => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('vesper:computer-activity', working)
@@ -343,8 +380,15 @@ let pendingGatewayPairingCode = null
 
 const computerUsePreview = new ComputerUsePreview({
   BrowserWindow, desktopCapturer, ipcMain, systemPreferences,
+  subtitleDockEnabled: true,
+  subtitleOnly: desktopSubtitleOnly,
   getOrb: () => mainWindow,
   getSkin: () => effectiveOrbSkin(desktopSettingsStore.load().orbSkin),
+  onToggleSubtitleOnly: () => setDesktopSubtitleOnly(!desktopSubtitleOnly),
+  onStopAll: () => {
+    pixels?.stop()
+    embeddedGateway?.child?.postMessage({ type: 'vesper-mission-action', action: 'cancel_all' })
+  },
   onMissionAction: payload => {
     embeddedGateway?.child?.postMessage({ type: 'vesper-mission-action', ...payload })
   },
@@ -532,6 +576,10 @@ async function startLocalGateway(origin, accessToken = gatewayAccessToken) {
       }
       if (message?.type === 'vesper:computer-use-idle') {
         computerUsePreview.finishActivity()
+        return
+      }
+      if (message?.type === 'vesper-hud-stream') {
+        computerUsePreview.updateSubtitle(message)
         return
       }
       if (message?.type === 'vesper-missions-update') {
@@ -869,7 +917,23 @@ function createTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     {
       label: desktopText('显示悬浮球'),
-      click: () => showDesktop('tray'),
+      click: () => {
+        showDesktop('tray')
+        computerUsePreview.showDock()
+      },
+    },
+    {
+      label: '显示实况字幕舱',
+      click: () => {
+        showDesktop('tray')
+        computerUsePreview.showDock()
+      },
+    },
+    {
+      label: '静音字幕模式（仅显示文字，不语音播报）',
+      type: 'checkbox',
+      checked: desktopSubtitleOnly,
+      click: item => setDesktopSubtitleOnly(item.checked),
     },
     {
       label: desktopText('设置…'),
@@ -1086,10 +1150,16 @@ function currentDesktopOrbBounds(bounds) {
   })
 }
 
-function reserveDesktopPreview(visible) {
+function reserveDesktopPreview(visible, size = null) {
   const restore = visible ? null : desktopPreviewOrigin
-  desktopPreviewOrigin = visible ? currentDesktopOrbBounds(mainWindow.getBounds()) : null
-  return updateDesktopTaskSurface(desktopTaskCount, visible, restore)
+  if (visible) {
+    if (!desktopPreviewBounds) {
+      desktopPreviewOrigin = currentDesktopOrbBounds(mainWindow.getBounds())
+    }
+  } else {
+    desktopPreviewOrigin = null
+  }
+  return updateDesktopTaskSurface(desktopTaskCount, visible, restore, size)
 }
 
 function repositionDesktopPreview() {
@@ -1200,7 +1270,12 @@ function setDesktopSurfaceMode(requestedMode) {
   return desktopSurfaceMode
 }
 
-function updateDesktopTaskSurface(value, previewOpen = Boolean(desktopPreviewBounds), restoreOrb = null) {
+function updateDesktopTaskSurface(
+  value,
+  previewOpen = Boolean(desktopPreviewBounds),
+  restoreOrb = null,
+  previewSize = null,
+) {
   if (!mainWindow || mainWindow.isDestroyed()) return
   const taskCount = Math.min(100, Math.max(0, Math.floor(Number(value) || 0)))
   if (desktopSurfaceMode === 'panel') {
@@ -1212,6 +1287,9 @@ function updateDesktopTaskSurface(value, previewOpen = Boolean(desktopPreviewBou
   const bounds = mainWindow.getBounds()
   const orbBounds = restoreOrb || currentDesktopOrbBounds(bounds)
   const workArea = screen.getDisplayMatching(orbBounds).workArea
+  const activePreviewSize = previewOpen
+    ? (previewSize || (desktopPreviewBounds ? { width: desktopPreviewBounds.width, height: desktopPreviewBounds.height } : null))
+    : null
   const layout = desktopSurfaceLayout({
     bounds: restoreOrb || bounds,
     currentTaskCount: restoreOrb ? 0 : desktopTaskCount,
@@ -1220,6 +1298,8 @@ function updateDesktopTaskSurface(value, previewOpen = Boolean(desktopPreviewBou
     orbOffsetX: desktopOrbOffsetX,
     workArea,
     previewOpen,
+    ...(activePreviewSize?.width ? { previewWidth: activePreviewSize.width } : {}),
+    ...(activePreviewSize?.height ? { previewHeight: activePreviewSize.height } : {}),
     silentRow: backendSelection.computer,
     currentPreviewInset: restoreOrb ? 0 : desktopPreviewInset,
   })

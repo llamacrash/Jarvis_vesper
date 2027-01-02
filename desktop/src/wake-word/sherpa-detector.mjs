@@ -39,8 +39,8 @@ async function createEngine({ modelRoot }) {
     },
     maxActivePaths: 4,
     numTrailingBlanks: 1,
-    keywordsScore: 1.8,
-    keywordsThreshold: 0.15,
+    keywordsScore: 2.2,
+    keywordsThreshold: 0.08,
     // WASM cannot pass a host path through the native keywords_file field.
     // Supplying the verified local file as a buffer keeps keyword loading
     // independent of the WASM virtual filesystem.

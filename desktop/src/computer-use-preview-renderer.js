@@ -1,23 +1,73 @@
-const status = document.querySelector('#status')
-const close = document.querySelector('#close')
-const snapshot = document.querySelector('#snapshot')
-const video = document.querySelector('#live')
-const content = document.querySelector('main')
-const waiting = document.querySelector('#waiting')
+const statusEl = document.querySelector('#status')
+const telemetryEl = document.querySelector('#telemetry')
+const toggleVoiceBtn = document.querySelector('#toggle-voice')
+const iconMuted = document.querySelector('#icon-muted')
+const iconSound = document.querySelector('#icon-sound')
+const voiceModeLabel = document.querySelector('#voice-mode-label')
+const stopAllBtn = document.querySelector('#stop-all')
+const closeBtn = document.querySelector('#close')
+
+const viewportEl = document.querySelector('#viewport')
+const snapshotEl = document.querySelector('#snapshot')
+const videoEl = document.querySelector('#live')
+const waitingEl = document.querySelector('#waiting')
+const liveBadgeEl = document.querySelector('#live-badge')
+const liveBadgeTextEl = document.querySelector('#live-badge-text')
+const reticleEl = document.querySelector('#reticle')
+const reticleTagEl = document.querySelector('#reticle-tag')
+const rippleLayerEl = document.querySelector('#ripple-layer')
 const missionsEl = document.querySelector('#missions')
+
+const subtitlePaneEl = document.querySelector('#subtitle-pane')
+const userLineEl = document.querySelector('#user-line')
+const assistantLineEl = document.querySelector('#assistant-line')
+
+const BLANK_IMG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"
 let sourceId = null
 let sourceGeneration = 0
 let streamReady
 let frame
+let lastCursorSeq = -1
 
 function showLive(live) {
   if (!frame) return
-  video.hidden = !live
-  snapshot.hidden = live || !frame.image
+  videoEl.hidden = !live
+  snapshotEl.hidden = live || !frame.image
   const label = live ? frame.liveLabel : frame.snapshotLabel
-  content.setAttribute('aria-label', label)
-  waiting.hidden = live || Boolean(frame.image) || frame.phase === 'failed' || Boolean(frame.missions?.length)
-  waiting.textContent = waiting.hidden ? '' : label
+  viewportEl.setAttribute('aria-label', label || '实时操作画面')
+  waitingEl.hidden = live || Boolean(frame.image) || frame.phase === 'failed' || Boolean(frame.missions?.length)
+  waitingEl.textContent = waitingEl.hidden ? '' : (label || '')
+  liveBadgeEl.hidden = !(live || frame.streaming || frame.image)
+  if (liveBadgeTextEl) {
+    liveBadgeTextEl.textContent = live || frame.streaming ? 'LIVE' : 'FRAME'
+  }
+}
+
+function updateReticle(cursor) {
+  if (!reticleEl || !viewportEl || viewportEl.hidden || !cursor || typeof cursor.nx !== 'number' || typeof cursor.ny !== 'number') {
+    reticleEl?.classList.remove('visible')
+    return
+  }
+  const w = viewportEl.clientWidth || 300
+  const h = viewportEl.clientHeight || 168
+  const px = Math.max(4, Math.min(w - 4, Math.round(cursor.nx * w)))
+  const py = Math.max(4, Math.min(h - 4, Math.round(cursor.ny * h)))
+  reticleEl.dataset.kind = cursor.kind || 'click'
+  reticleEl.classList.toggle('flip-x', px > w * 0.56)
+  reticleEl.classList.toggle('flip-y', py > h * 0.68)
+  reticleEl.style.transform = `translate3d(${px}px, ${py}px, 0)`
+  reticleEl.classList.add('visible')
+  if (reticleTagEl) reticleTagEl.textContent = cursor.label ? String(cursor.label).slice(0, 16) : ''
+
+  if (cursor.seq && cursor.seq !== lastCursorSeq && cursor.kind === 'click' && rippleLayerEl) {
+    lastCursorSeq = cursor.seq
+    const ring = document.createElement('div')
+    ring.className = 'vp-ring'
+    ring.style.left = `${px}px`
+    ring.style.top = `${py}px`
+    rippleLayerEl.appendChild(ring)
+    setTimeout(() => ring.remove(), 400)
+  }
 }
 
 function renderMissions(missions = []) {
@@ -29,9 +79,9 @@ function renderMissions(missions = []) {
   }
   missionsEl.hidden = false
   const fragment = document.createDocumentFragment()
-  for (const m of missions.slice(-4).reverse()) {
+  for (const m of missions.slice(-3).reverse()) {
     const card = document.createElement('div')
-    card.className = 'mission-card'
+    card.className = 'mission-row'
 
     const dot = document.createElement('span')
     dot.className = 'mission-dot'
@@ -78,9 +128,9 @@ function renderMissions(missions = []) {
   missionsEl.replaceChildren(fragment)
 }
 
-function stopStream(stream = video.srcObject) {
+function stopStream(stream = videoEl.srcObject) {
   for (const track of stream?.getTracks() ?? []) track.stop()
-  if (stream === video.srcObject) video.srcObject = null
+  if (stream === videoEl.srcObject) videoEl.srcObject = null
 }
 
 function updateSource(id) {
@@ -103,16 +153,16 @@ async function startStream(id, generation) {
       stopStream(stream)
       return
     }
-    video.srcObject = stream
+    videoEl.srcObject = stream
     const track = stream.getVideoTracks()[0]
     track.addEventListener('ended', () => {
-      if (video.srcObject !== stream) return
+      if (videoEl.srcObject !== stream) return
       stopStream(stream)
       sourceId = null
       showLive(false)
     }, { once: true })
-    await video.play()
-    if (video.srcObject === stream && track.readyState === 'live') {
+    await videoEl.play()
+    if (videoEl.srcObject === stream && track.readyState === 'live') {
       showLive(true)
       return stream
     }
@@ -121,7 +171,6 @@ async function startStream(id, generation) {
       stopStream()
       sourceId = null
       showLive(false)
-      console.debug('Computer Use window stream unavailable:', error.name, error.message)
     }
   }
 }
@@ -130,37 +179,94 @@ window.computerUsePreview.onCapture(async ({ id, sourceId: requestedSource }) =>
   let data = null
   try {
     const stream = await updateSource(requestedSource)
-    if (stream && video.srcObject === stream && sourceId === requestedSource && video.videoWidth && video.videoHeight) {
-      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight))
+    if (stream && videoEl.srcObject === stream && sourceId === requestedSource && videoEl.videoWidth && videoEl.videoHeight) {
+      const scale = Math.min(1, 1280 / Math.max(videoEl.videoWidth, videoEl.videoHeight))
       const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
-      canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
-      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height)
+      canvas.width = Math.max(1, Math.round(videoEl.videoWidth * scale))
+      canvas.height = Math.max(1, Math.round(videoEl.videoHeight * scale))
+      canvas.getContext('2d').drawImage(videoEl, 0, 0, canvas.width, canvas.height)
       data = canvas.toDataURL('image/jpeg', 0.82).split(',')[1]
     }
-  } catch (error) {
-    console.debug('Computer Use screenshot unavailable:', error.name, error.message)
-  } finally {
+  } catch {} finally {
     window.computerUsePreview.captured(id, requestedSource, data)
   }
 })
 
 window.computerUsePreview.onFrame(next => {
   frame = next
-  document.body.dataset.orbSkin = frame.skin
-  if (frame.skinColor) document.body.style.setProperty('--orb-skin-color', frame.skinColor)
-  else document.body.style.removeProperty('--orb-skin-color')
-  if (status.textContent !== frame.label) status.textContent = frame.label
-  status.dataset.phase = frame.phase
-  status.title = frame.label
-  close.setAttribute('aria-label', frame.closeLabel)
-  close.title = frame.closeLabel
-  if (!frame.image) snapshot.removeAttribute('src')
-  else if (snapshot.getAttribute('src') !== frame.image) snapshot.src = frame.image
-  renderMissions(frame.missions)
-  showLive(!video.hidden && sourceId === frame.sourceId)
-  void updateSource(frame.sourceId)
+  document.body.dataset.orbSkin = frame.skin || 'fluid'
+  document.body.dataset.phase = frame.phase || 'idle'
+  document.body.dataset.mode = frame.expanded ? 'expanded' : 'compact'
+
+  if (statusEl) {
+    statusEl.textContent = frame.label || 'Vesper 就绪'
+    statusEl.title = frame.label || ''
+  }
+
+  if (telemetryEl) {
+    const t = String(frame.telemetry || '').trim()
+    telemetryEl.hidden = !t
+    telemetryEl.textContent = t
+  }
+
+  // Mute-Voice / Subtitle-Only toggle button
+  const muted = frame.subtitleOnly === true
+  if (toggleVoiceBtn) {
+    toggleVoiceBtn.dataset.active = muted ? 'true' : 'false'
+    toggleVoiceBtn.setAttribute('aria-pressed', muted ? 'true' : 'false')
+    if (iconMuted) iconMuted.hidden = !muted
+    if (iconSound) iconSound.hidden = muted
+    if (voiceModeLabel) voiceModeLabel.textContent = muted ? '静音字幕' : '语音播报'
+  }
+
+  if (stopAllBtn) {
+    stopAllBtn.hidden = !frame.running
+  }
+
+  if (closeBtn && frame.closeLabel) {
+    closeBtn.setAttribute('aria-label', frame.closeLabel)
+    closeBtn.title = frame.closeLabel
+  }
+
+  // Live 16:10 viewport visibility
+  const showViewport = Boolean(frame.expanded)
+  if (viewportEl) viewportEl.hidden = !showViewport
+  if (showViewport) {
+    if (!frame.image) snapshotEl.src = BLANK_IMG
+    else if (snapshotEl.getAttribute('src') !== frame.image) snapshotEl.src = frame.image
+    renderMissions(frame.missions)
+    showLive(!videoEl.hidden && sourceId === frame.sourceId)
+    void updateSource(frame.sourceId)
+    updateReticle(frame.cursor)
+  } else {
+    renderMissions([])
+    updateReticle(null)
+  }
+
+  // Live streaming subtitles directly beneath the orb
+  const userText = String(frame.userLine || '').trim()
+  if (userLineEl) {
+    userLineEl.hidden = !userText
+    userLineEl.textContent = userText ? `你 · ${userText}` : ''
+  }
+
+  const assistantText = String(frame.assistantLine || '').trim()
+  if (assistantLineEl) {
+    if (assistantText) {
+      assistantLineEl.classList.remove('muted')
+      assistantLineEl.textContent = assistantText
+    } else {
+      assistantLineEl.classList.add('muted')
+      assistantLineEl.textContent = muted
+        ? '静音字幕模式已开启 · 直接说话，这里实时显示回复与操作画面'
+        : '直接说话，这里实时显示字幕与操作进度'
+    }
+    if (subtitlePaneEl) subtitlePaneEl.scrollTop = subtitlePaneEl.scrollHeight
+  }
 })
-close.addEventListener('click', () => window.computerUsePreview.close())
+
+toggleVoiceBtn?.addEventListener('click', () => window.computerUsePreview.toggleSubtitleOnly())
+stopAllBtn?.addEventListener('click', () => window.computerUsePreview.stopAll())
+closeBtn?.addEventListener('click', () => window.computerUsePreview.close())
 window.addEventListener('pagehide', () => { sourceGeneration += 1; stopStream() })
 window.computerUsePreview.ready()
