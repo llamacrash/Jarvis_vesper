@@ -126,3 +126,60 @@ test('Phase 2A filters out robotic boilerplate remarks and supports 0ms voice co
   assert.equal(brain.getCompanionStatus().cooldownSec, 60)
   await brain.close()
 })
+
+test('Phase 2A visual companion captures screenshot ONLY after passing privacy/dwell and routes to visionFast', async () => {
+  let clock = 1_700_000_000_000
+  let captureCalls = 0
+  let usedRole = ''
+  let sawImage = false
+  const engine = new VesperCompanionEngine({
+    env: { VESPER_COMPANION_ENABLED: '1', VESPER_COMPANION_DWELL_MS: '15000', VESPER_COMPANION_VISUAL_PEEK: '1' },
+    modelPool: {
+      isConfigured: role => role === 'visionFast' || role === 'router',
+      async chatJson({ role, messages }) {
+        usedRole = role
+        const userMsg = messages[1]?.content
+        sawImage = Array.isArray(userMsg) && userMsg.some(part => part.type === 'image_url')
+        return {
+          model: 'deepseek-v4.1-flash-1214',
+          elapsedMs: 740,
+          json: { speak: true, tone: 'helpful', text: '终端里缺了个 pandas 模块，要我直接帮你 pip 装上吗？' },
+        }
+      },
+    },
+    captureScreen: async () => {
+      captureCalls += 1
+      return { blocked: false, width: 960, height: 540, data: 'ZmFrZWpwZWc=' }
+    },
+    now: () => clock,
+  })
+
+  // 1. Privacy window -> 0 captures, 0 LLM calls
+  const priv = await engine.evaluateTick({ activeWindow: { title: '支付宝收银台', processName: 'chrome' } })
+  assert.equal(priv.spoken, false)
+  assert.equal(captureCalls, 0)
+
+  // 2. Qualified error window at t=0 -> dwell too short -> 0 captures
+  const errWin = { title: 'terminal - ModuleNotFoundError报错', processName: 'WindowsTerminal' }
+  await engine.evaluateTick({ activeWindow: errWin })
+  assert.equal(captureCalls, 0)
+
+  // 3. t=+20s -> dwell passed -> captures ONCE & calls visionFast with real image_url!
+  clock += 20_000
+  const ok = await engine.evaluateTick({ activeWindow: errWin })
+  assert.equal(ok.spoken, true)
+  assert.equal(captureCalls, 1)
+  assert.equal(usedRole, 'visionFast')
+  assert.equal(sawImage, true)
+  assert.equal(ok.remark.visual, true)
+  assert.equal(ok.remark.model, 'deepseek-v4.1-flash-1214')
+
+  // 4. Sensitive capture block aborts before LLM
+  const blocked = await engine.evaluateTick({
+    activeWindow: { title: '文档', processName: 'chrome' },
+    captureScreen: async () => ({ blocked: true, reason: 'sensitive_window' }),
+    manual: true,
+  })
+  assert.equal(blocked.spoken, false)
+  assert.equal(blocked.reason, 'sensitive_window')
+})

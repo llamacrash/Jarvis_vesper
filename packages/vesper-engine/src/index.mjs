@@ -3,6 +3,7 @@ export { VesperBrowserAgent, detectSystemBrowser, openInVisibleBrowser } from '.
 export { VesperCdpBrowserAgent } from './cdp-browser-agent.mjs'
 export {
   VesperCompanionEngine,
+  captureWindowsScreenJpeg,
   isPrivateOrBusyWindow,
   matchCompanionVoiceControl,
   probeWindowsForegroundWindow,

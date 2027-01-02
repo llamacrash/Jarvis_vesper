@@ -142,6 +142,56 @@ $fs = ($sw -gt 0 -and $sh -gt 0 -and ($rect.Right - $rect.Left) -ge $sw -and ($r
 }
 
 /**
+ * Fast fallback Windows screen JPEG capture (960px wide, JPEG quality 72, windowsHide: true).
+ * Used ONLY after Privacy Shield + scene dwell pass when no Electron desktop host is attached.
+ */
+export async function captureWindowsScreenJpeg({ maxWidth = 960, quality = 72 } = {}) {
+  if (process.platform !== 'win32') return null
+  const psScript = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+$scale = [Math]::Min(1.0, ${maxWidth} / [Math]::Max(1.0, $b.Width))
+$nw = [Math]::Max(1, [int][Math]::Round($b.Width * $scale))
+$nh = [Math]::Max(1, [int][Math]::Round($b.Height * $scale))
+$dst = New-Object System.Drawing.Bitmap($nw, $nh)
+$g2 = [System.Drawing.Graphics]::FromImage($dst)
+$g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBilinear
+$g2.DrawImage($bmp, 0, 0, $nw, $nh)
+$codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+$ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
+$ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]${quality})
+$ms = New-Object System.IO.MemoryStream
+$dst.Save($ms, $codec, $ep)
+$b64 = [Convert]::ToBase64String($ms.ToArray())
+$g2.Dispose(); $dst.Dispose(); $g.Dispose(); $bmp.Dispose(); $ms.Dispose()
+[PSCustomObject]@{ width = $nw; height = $nh; data = $b64 } | ConvertTo-Json -Compress
+`.trim()
+  try {
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', psScript],
+      { timeout: 3500, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+    )
+    const raw = String(stdout || '').trim()
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed?.data) return null
+    return {
+      blocked: false,
+      width: Number(parsed.width || maxWidth),
+      height: Number(parsed.height || 540),
+      data: String(parsed.data),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
  * 0ms deterministic voice control matcher for Companion Mode.
  */
 export function matchCompanionVoiceControl(rawText) {
@@ -169,12 +219,14 @@ export class VesperCompanionEngine {
     modelPool = null,
     contextMemory = null,
     probeWindow = probeWindowsForegroundWindow,
+    captureScreen = null,
     now = () => Date.now(),
     logger = null,
   } = {}) {
     this.modelPool = modelPool
     this.contextMemory = contextMemory
     this.probeWindow = probeWindow
+    this.captureScreen = captureScreen
     this.now = now
     this.logger = logger
 
@@ -425,12 +477,14 @@ export class VesperCompanionEngine {
   }
 
   /**
-   * Layer 3: Doubao-style natural Companion Brain.
-   * Uses qwen-flash (text context) or deepseek-v4.1-flash-1214 (if screenshot provided).
+   * Layer 3: Doubao-style true visual Companion Brain.
+   * Captures a single stealth compressed JPEG frame ONLY after passing Layer 1 Privacy + Dwell + Cooldown,
+   * then feeds it to deepseek-v4.1-flash-1214 (visionFast) so remarks reference actual on-screen content!
    */
   async evaluateTick({
     activeWindow = null,
     screenshotBase64 = null,
+    captureScreen = null,
     manual = false,
     signal,
   } = {}) {
@@ -445,24 +499,45 @@ export class VesperCompanionEngine {
       return { spoken: false, reason: skipReason || 'skipped', remark: null }
     }
 
-    if (!this.modelPool?.isConfigured?.('router')) {
+    if (!this.modelPool?.isConfigured?.('router') && !this.modelPool?.isConfigured?.('visionFast')) {
       return { spoken: false, reason: 'model_unconfigured', remark: null }
     }
 
     this.evaluating = true
-    this.stats.llmChecks += 1
     try {
+      let frameBase64 = screenshotBase64 || null
+      let frameWin = trigger.window
+      const canVision = this.visualPeek && this.modelPool.isConfigured('visionFast')
+      const captureFn = captureScreen || this.captureScreen
+      if (!frameBase64 && canVision && trigger.type !== 'deep_coding_care' && typeof captureFn === 'function') {
+        const captured = await captureFn().catch(() => null)
+        if (captured?.blocked) {
+          this.stats.privacySkips += 1
+          this.stats.zeroTokenSkips += 1
+          return { spoken: false, reason: captured.reason || 'privacy_shield', remark: null }
+        }
+        if (captured?.data) {
+          frameBase64 = captured.data
+          if (captured.windowInfo?.title || captured.windowInfo?.processName) {
+            frameWin = { ...frameWin, ...captured.windowInfo }
+          }
+        }
+      }
+
+      this.stats.llmChecks += 1
       const recentContext = this.contextMemory?.formatContextBlock?.() || ''
-      const useVision = Boolean(screenshotBase64 && this.visualPeek && this.modelPool.isConfigured('visionFast'))
+      const useVision = Boolean(frameBase64 && canVision)
       const role = useVision ? 'visionFast' : 'router'
 
       const systemPrompt = [
         '你是 Vesper（维斯珀），像手机豆包视频通话一样坐在用户旁边的私人电脑搭档。',
-        '现在触发了一个「主动陪伴观察瞬间」，你要判断是否值得自然地开口搭一句话。',
+        useVision
+          ? '你现在直接看到了用户的实时电脑屏幕画面！请仔细看清画面里的具体细节（比如报错信息、代码内容、视频主题、页面图表或文字），而不是泛泛念窗口标题。'
+          : '现在触发了一个「主动陪伴观察瞬间」，你要判断是否值得自然地开口搭一句话。',
         '严格要求：',
-        '1. 默认宁缺毋滥：如果窗口标题信息太模糊、没什么好聊的，返回 {"speak":false}。',
-        '2. 如果值得开口（或用户主动邀请 manual_peek）：用 15~36 个中文字说一句自然、温暖、有洞察的口语短句。',
-        '3. 像真朋友坐在旁边看屏幕一样说话（例如：“哎，在刷数据结构呀？遇到哪块绕不过来随时叫我帮你画图讲。” 或 “这行报错看起来挺磨人的，要我帮你一起看一眼吗？”）。',
+        '1. 默认宁缺毋滥：如果画面里全是隐私内容（密码、聊天记录、余额支付）或实在没什么好聊的，返回 {"speak":false}。',
+        '2. 如果值得开口（或用户主动邀请 manual_peek）：用 15~42 个中文字说一句自然、具体、有洞察的口语短句。',
+        '3. 一定要点出你真正看到的细节，像真朋友坐在旁边一起看电脑（例如：“哎，你终端里报的是缺 pandas 模块，要我直接帮你装上吗？” 或 “你这页红黑树左旋图讲得挺直观，卡在颜色翻转那步随时叫我！”）。',
         '4. 绝对禁止客服腔和播音腔（严禁说“检测到您正在”、“请问还有什么可以帮您”、“您好我是”），绝不提千问或模型名。',
         '5. 只输出一个合法 JSON：{"speak":true|false,"tone":"warm|curious|helpful|care","text":"简短自然口语"}。',
       ].join('\n')
@@ -471,19 +546,20 @@ export class VesperCompanionEngine {
         triggerType: trigger.type,
         triggerReason: trigger.reason,
         activeWindow: {
-          processName: trigger.window?.processName || '',
-          title: trigger.window?.title || '',
+          processName: frameWin?.processName || '',
+          title: frameWin?.title || '',
         },
         dwellSec: trigger.dwellSec,
         recentTitles: trigger.recentTitles || undefined,
         recentMemory: recentContext || undefined,
         manual,
+        hasVisualScreenshot: useVision,
       })
 
       const userContent = useVision
         ? [
             { type: 'text', text: userSummary },
-            { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${screenshotBase64}` } },
+            { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${frameBase64}` } },
           ]
         : userSummary
 
@@ -493,16 +569,17 @@ export class VesperCompanionEngine {
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userContent },
         ],
-        temperature: 0.7,
-        maxTokens: 160,
-        timeoutMs: 12_000,
+        temperature: 0.6,
+        maxTokens: 180,
+        enableThinking: false,
+        timeoutMs: 14_000,
         signal,
       })
 
       const speak = json?.speak === true || (manual && Boolean(String(json?.text || '').trim()))
       const text = String(json?.text || '').trim().replace(/^["「『]|["」』]$/gu, '')
 
-      if (!speak || !text || text.length > 65 || ROBOTIC_BOILERPLATE_PATTERN.test(text)) {
+      if (!speak || !text || text.length > 70 || ROBOTIC_BOILERPLATE_PATTERN.test(text)) {
         this.stats.llmSilentDecides += 1
         return { spoken: false, reason: 'model_chose_silence', remark: null }
       }
@@ -511,9 +588,9 @@ export class VesperCompanionEngine {
       this.#rollDailyBucket(ts)
       this.lastSpokenAt = ts
       this.dailySpoken += 1
-      this.seenScenes.set(sceneKeyFor(trigger.type, trigger.window), ts)
+      this.seenScenes.set(sceneKeyFor(trigger.type, frameWin), ts)
       if (trigger.type === 'deep_coding_care') {
-        this.codingFocusSince = ts // reset focus clock after caring reminder
+        this.codingFocusSince = ts
       }
 
       const remark = {
@@ -521,8 +598,9 @@ export class VesperCompanionEngine {
         type: trigger.type,
         tone: ['warm', 'curious', 'helpful', 'care'].includes(json?.tone) ? json.tone : 'warm',
         text,
-        windowTitle: trigger.window?.title || '',
-        processName: trigger.window?.processName || '',
+        visual: useVision,
+        windowTitle: frameWin?.title || '',
+        processName: frameWin?.processName || '',
         model,
         elapsedMs,
       }
@@ -532,11 +610,12 @@ export class VesperCompanionEngine {
       this.contextMemory?.recordAction?.({
         kind: 'companion_remark',
         label: trigger.type,
-        summary: `Vesper 主动搭话：${text}`,
+        summary: `Vesper ${useVision ? '看屏' : ''}主动搭话：${text}`,
       })
       this.logger?.info?.('vesper.companion_spoken', {
         type: trigger.type,
         tone: remark.tone,
+        visual: useVision,
         elapsedMs,
         model,
         chars: text.length,

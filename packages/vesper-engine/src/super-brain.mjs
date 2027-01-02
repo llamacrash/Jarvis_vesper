@@ -19,7 +19,7 @@ import { dirname, resolve } from 'node:path'
 import { ModelPool } from './model-pool.mjs'
 import { VesperBrowserAgent, openInVisibleBrowser } from './browser-agent.mjs'
 import { VesperCdpBrowserAgent } from './cdp-browser-agent.mjs'
-import { VesperCompanionEngine, matchCompanionVoiceControl } from './companion-engine.mjs'
+import { VesperCompanionEngine, captureWindowsScreenJpeg, matchCompanionVoiceControl } from './companion-engine.mjs'
 import { VesperContextMemory } from './context-memory.mjs'
 import { VesperOsCoder } from './os-coder.mjs'
 import { VesperSemanticRouter, matchPureChat } from './semantic-router.mjs'
@@ -74,6 +74,7 @@ export class VesperSuperBrain {
       env,
       modelPool: this.modelPool,
       contextMemory: this.contextMemory,
+      captureScreen: captureWindowsScreenJpeg,
       logger,
     })
     this.logger = logger

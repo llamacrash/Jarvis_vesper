@@ -234,21 +234,57 @@ export class SkydiveInteraction {
     if (reason !== 'connect') this.modeChanged({ routeChanged })
   }
 
+  async #peekActiveWindow() {
+    if (typeof this.createHost !== 'function') return null
+    const host = this.createHost(() => this.active && !this.silent)
+    try {
+      const win = await host.call?.({ op: 'active_window' })
+      if (!win || (!win.title && !win.processName)) return null
+      return {
+        title: String(win.title || ''),
+        processName: String(win.processName || ''),
+        isFullscreen: win.isFullscreen === true,
+        isSensitive: win.isSensitive === true,
+      }
+    } catch {
+      return null
+    } finally {
+      host?.close?.()
+    }
+  }
+
+  async #peekDesktopFrame() {
+    if (typeof this.createHost !== 'function') return null
+    const host = this.createHost(() => this.active && !this.silent)
+    try {
+      return await host.call?.({ op: 'companion_peek' })
+    } catch {
+      return null
+    } finally {
+      host?.close?.()
+    }
+  }
+
   #startCompanionLoop() {
     this.#stopCompanionLoop()
     if (typeof this.vesperBrain?.runCompanionTick !== 'function') return
     const timer = setInterval(() => {
       if (!this.active || this.silent || this.running || !this.canSubmit(false)) return
       if (!this.vesperBrain?.getCompanionStatus?.()?.enabled) return
-      void this.vesperBrain.runCompanionTick().then(result => {
+      void (async () => {
+        const activeWindow = await this.#peekActiveWindow()
+        const result = await this.vesperBrain.runCompanionTick({
+          activeWindow,
+          captureScreen: () => this.#peekDesktopFrame(),
+        })
         if (!result?.spoken || !result.remark?.text) return
         if (!this.active || this.silent || this.running || !this.canSubmit(false)) return
         const remarkText = result.remark.text
         const current = () => !this.silent && this.active && !this.running && this.canSubmit(false)
-        void this.requestSpeech(skydiveCompletion(remarkText), current).catch(() => {
+        await this.requestSpeech(skydiveCompletion(remarkText), current).catch(() => {
           this.logger.warn('computer_use.companion_speech_failed', {})
         })
-      }).catch(() => {})
+      })().catch(() => {})
     }, 6000)
     timer.unref?.()
     this.companionTimer = timer
@@ -410,11 +446,17 @@ export class SkydiveInteraction {
       }
       if (companionCmd.action === 'manual_peek') {
         const gen = this.generation
-        void this.vesperBrain.runCompanionTick({ manual: true }).then(res => {
+        void (async () => {
+          const activeWindow = await this.#peekActiveWindow()
+          const res = await this.vesperBrain.runCompanionTick({
+            activeWindow,
+            captureScreen: () => this.#peekDesktopFrame(),
+            manual: true,
+          })
           if (!this.active || this.generation !== gen) return
-          const msg = res?.remark?.text || '我刚看了眼你当前窗口，暂时没发现异常，想聊啥直接说就行。'
+          const msg = res?.remark?.text || '我刚看了眼你当前画面，暂时没发现异常，想聊啥直接说就行。'
           this.publish({ phase: 'reported', reason: 'completed', text: msg, lastFastDecision: 'companion_peek' })
-        }).catch(() => {})
+        })().catch(() => {})
         return
       }
     }

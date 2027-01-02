@@ -209,6 +209,53 @@ export function pixelHost({ screen, desktopCapturer, systemPreferences, globalSh
       return { shortcut: registeredShortcut }
     }
     if (action.op === 'clear_annotations' && !active) return input.execute(action)
+    if (action.op === 'companion_peek') {
+      const primary = screen.getPrimaryDisplay()
+      let winInfo = null
+      if (typeof input.activeWindow === 'function') {
+        winInfo = await input.activeWindow().catch(() => null)
+        if (winInfo?.isSensitive) {
+          return {
+            blocked: true,
+            reason: 'sensitive_window',
+            windowInfo: {
+              title: winInfo.title || '',
+              processName: winInfo.processName || '',
+              isSensitive: true,
+            },
+          }
+        }
+      }
+      const { size } = primary
+      const scale = Math.min(1, 960 / Math.max(1, size.width), 600 / Math.max(1, size.height))
+      const width = Math.max(1, Math.round(size.width * scale))
+      const height = Math.max(1, Math.round(size.height * scale))
+      await input.setCaptureMask?.(true)
+      try {
+        const sources = await desktopCapturer.getSources({
+          types: ['screen'],
+          thumbnailSize: { width, height },
+          fetchWindowIcons: false,
+        })
+        const match = sources.find(s => String(s.display_id) === String(primary.id)) ?? sources[0]
+        if (!match) return { blocked: true, reason: 'no_screen_source' }
+        const image = match.thumbnail
+        const actual = image.getSize()
+        return {
+          blocked: false,
+          width: actual.width,
+          height: actual.height,
+          data: image.toJPEG(72).toString('base64'),
+          windowInfo: winInfo ? {
+            title: winInfo.title || '',
+            processName: winInfo.processName || '',
+            isSensitive: Boolean(winInfo.isSensitive),
+          } : null,
+        }
+      } finally {
+        await input.setCaptureMask?.(false)
+      }
+    }
     if (['hud', 'preview_handoff', 'uia_tree', 'active_window', 'open_app', 'open_url',
       'list_windows', 'focus_window', 'clipboard_read', 'clipboard_write', 'volume_control'].includes(action.op)) {
       return input.execute(action)

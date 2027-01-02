@@ -230,7 +230,8 @@ export class ModelPool {
 
   async chatJson(options) {
     const res = await this.chat({ ...options, jsonMode: true })
-    const cleaned = res.content.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim()
+    const withoutThink = res.content.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '')
+    const cleaned = withoutThink.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim()
     try {
       return { ...res, json: JSON.parse(cleaned) }
     } catch {
