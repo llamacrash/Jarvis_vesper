@@ -189,7 +189,7 @@ export class ModelPool {
       temperature,
       max_tokens: maxTokens,
       ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
-      ...(cfg.baseUrl.includes('dashscope.aliyuncs.com') ? { enable_thinking: enableThinking } : {}),
+      ...(/(?:dashscope|maas)\.aliyuncs\.com/i.test(cfg.baseUrl) ? { enable_thinking: enableThinking } : {}),
     }
     const started = performance.now()
     const combinedSignal = signal
