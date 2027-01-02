@@ -874,6 +874,79 @@ def open_windows_url(url):
     return {"ok": True, "url": u, "browser": "default"}
 
 
+def get_island_status():
+    class SYSTEM_POWER_STATUS(ctypes.Structure):
+        _fields_ = [
+            ("ACLineStatus", ctypes.c_ubyte),
+            ("BatteryFlag", ctypes.c_ubyte),
+            ("BatteryLifePercent", ctypes.c_ubyte),
+            ("SystemStatusFlag", ctypes.c_ubyte),
+            ("BatteryLifeTime", ctypes.c_ulong),
+            ("BatteryFullLifeTime", ctypes.c_ulong),
+        ]
+
+    sps = SYSTEM_POWER_STATUS()
+    has_pwr = bool(kernel32.GetSystemPowerStatus(ctypes.byref(sps)))
+    pct = int(sps.BatteryLifePercent) if has_pwr and sps.BatteryLifePercent <= 100 else None
+    ac_online = bool(sps.ACLineStatus == 1) if has_pwr else False
+    no_battery = bool(sps.BatteryFlag == 128) if has_pwr else False
+
+    quns = ctypes.c_int(0)
+    try:
+        ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(quns))
+    except Exception:
+        pass
+    # 2=QUNS_BUSY (fullscreen), 3=QUNS_RUNNING_D3D_FULL_SCREEN, 4=QUNS_PRESENTATION_MODE
+    fullscreen = quns.value in (2, 3, 4)
+
+    # Also detect borderless fullscreen video (e.g., Bilibili/YouTube F11 in Chrome/Edge)
+    if not fullscreen:
+        try:
+            fg = user32.GetForegroundWindow()
+            if fg:
+                pid = wt.DWORD(0)
+                user32.GetWindowThreadProcessId(fg, ctypes.byref(pid))
+                proc = get_process_name(pid.value).lower()
+                if proc not in ("explorer.exe", "shellexperiencehost.exe", "searchhost.exe", "electron.exe"):
+                    rect = wt.RECT()
+                    if user32.GetWindowRect(fg, ctypes.byref(rect)):
+                        mon = user32.MonitorFromWindow(fg, 2)
+                        class MONITORINFO(ctypes.Structure):
+                            _fields_ = [("cbSize", wt.DWORD), ("rcMonitor", wt.RECT), ("rcWork", wt.RECT), ("dwFlags", wt.DWORD)]
+                        mi = MONITORINFO()
+                        mi.cbSize = ctypes.sizeof(MONITORINFO)
+                        if mon and user32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+                            m = mi.rcMonitor
+                            if (rect.left <= m.left + 1 and rect.top <= m.top + 1
+                                    and rect.right >= m.right - 1 and rect.bottom >= m.bottom - 1):
+                                fullscreen = True
+        except Exception:
+            pass
+
+    return {
+        "battery": None if no_battery or pct is None else {
+            "percent": pct,
+            "charging": ac_online,
+            "statusLabel": "已充满" if (ac_online and pct >= 99) else ("正在充电" if ac_online else "使用电池"),
+        },
+        "fullscreen": fullscreen,
+        "quns": int(quns.value),
+    }
+
+
+def send_media_key(action="play_pause"):
+    vk_map = {
+        "play_pause": 0xB3,
+        "next": 0xB0,
+        "prev": 0xB1,
+        "stop": 0xB2,
+    }
+    vk = vk_map.get(str(action or "play_pause").lower(), 0xB3)
+    key_event(vk, True)
+    key_event(vk, False)
+    return {"ok": True, "action": action}
+
+
 def handle_request(req):
     op = req.get("op")
     if op == "ping":
@@ -883,6 +956,10 @@ def handle_request(req):
             "inputStructBytes": ctypes.sizeof(INPUT),
             "platform": sys.platform,
         }
+    if op == "island_status":
+        return get_island_status()
+    if op == "media_key":
+        return send_media_key(req.get("action", "play_pause"))
     if op == "open_app":
         return open_windows_app(req.get("app"))
     if op == "open_url":

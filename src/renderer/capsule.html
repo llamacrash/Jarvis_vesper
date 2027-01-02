@@ -4,76 +4,48 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'none'">
-  <title>Vesper</title>
+  <title>Vesper Island</title>
   <link rel="stylesheet" href="./capsule.css">
   <script src="./capsule.js" defer></script>
 </head>
-<body data-view="standby" data-phase="idle">
+<body data-view="standby" data-phase="idle" data-dock="top" data-tab="ai" data-hidden="false" data-drag-over="false">
   <div class="stage">
-    <main id="island" class="island" aria-label="Vesper 桌面助手">
-      <!-- Precision 1px rotating aurora-neon perimeter prism & cursor chamfer spotlight -->
+    <main id="island" class="island" aria-label="Vesper 灵动岛桌面助手">
+      <!-- Precision 1.25px inlaid rotating Aurora-Neon Perimeter Prism & Pointer Spotlight -->
       <div class="aurora-border" aria-hidden="true"></div>
       <div class="rim-spotlight" aria-hidden="true"></div>
       <div id="wake-sweep" class="wake-sweep" aria-hidden="true"></div>
       <div id="click-ripples" class="click-ripples" aria-hidden="true"></div>
       <div class="sheen-bar" aria-hidden="true"></div>
 
-      <!-- 1. Smoothly collapsible 16:10 live desktop video-stream viewport -->
-      <div id="viewport-wrap" class="collapse-wrap">
-        <div class="collapse-inner">
-          <section id="viewport" class="viewport" aria-label="实时操作画面">
-            <img id="live-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="">
-            <div class="vf-corners" aria-hidden="true"></div>
-            <div class="live-chip">
-              <span class="live-dot" aria-hidden="true"></span>
-              <span>LIVE</span>
-            </div>
-            <div id="reticle" class="reticle" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M4 3l14.5 6.8-6.1 1.9-2.2 6L4 3z" /></svg>
-              <span id="reticle-tag" class="reticle-tag"></span>
-            </div>
-            <div id="ripple-layer" class="ripple-layer" aria-hidden="true"></div>
-          </section>
+      <!-- Drag-Over File Drop Overlay (Auto-opens even from collapsed Standby!) -->
+      <div id="drop-overlay" class="drop-overlay" aria-hidden="true">
+        <div class="drop-ring">
+          <svg viewBox="0 0 24 24"><path d="M12 16V5m0 0l-4 4m4-4l4 4M5 17.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5"/></svg>
+          <span>松手暂存到灵动岛 · 随时让 Vesper 处理</span>
         </div>
       </div>
 
-      <!-- 2. Smoothly collapsible live status & verified reply subtitle -->
-      <div id="caption-wrap" class="collapse-wrap">
-        <div class="collapse-inner">
-          <section id="caption-area" class="caption-area" aria-live="polite">
-            <div class="status-row">
-              <div id="status-text" class="status-text"></div>
-              <span id="step-timer" class="step-timer" hidden></span>
-            </div>
-            <div id="reply-text" class="reply-text"></div>
-          </section>
-        </div>
-      </div>
-
-      <!-- 3. Smoothly collapsible L2 high-risk safety confirmation -->
-      <div id="approval-wrap" class="collapse-wrap">
-        <div class="collapse-inner">
-          <section id="approval-bar" class="approval-bar">
-            <div id="approval-reason" class="approval-reason"></div>
-            <div class="approval-actions">
-              <button id="approval-cancel" class="pill-btn" type="button">取消</button>
-              <button id="approval-confirm" class="pill-btn primary" type="button">确认执行</button>
-            </div>
-          </section>
-        </div>
-      </div>
-
-      <!-- 4. Unified continuous morph bar: magnetic standby pill <-> voice+text command bar -->
+      <!-- ==================== ANCHOR BAR (Always visible, never jumps!) ==================== -->
       <form id="bar" class="bar">
-        <button id="orb-trigger" class="orb-trigger mag-btn" type="button" title="唤醒 / 切换语音 (Alt+Space)" aria-label="唤醒或切换语音">
+        <button id="orb-trigger" class="orb-trigger mag-btn" type="button" title="唤醒 Vesper / 切换语音 (Alt+Space)" aria-label="唤醒或切换语音">
           <canvas id="orb-canvas" width="56" height="56" aria-hidden="true"></canvas>
+          <img id="mini-cover" class="mini-cover" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="" hidden>
         </button>
 
+        <!-- STANDBY DYNAMIC ISLAND PILL CONTENT -->
         <div id="standby-cluster" class="standby-cluster">
-          <span id="standby-label" class="standby-label">Vesper</span>
+          <!-- Default / Timer / Toast / Now Playing dynamic text -->
+          <span id="standby-primary" class="standby-primary">Vesper</span>
+          <span id="standby-sep" class="standby-sep" aria-hidden="true"></span>
+          <span id="standby-meta" class="standby-meta"></span>
+          <div id="mini-music-eq" class="mini-music-eq" hidden aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
           <span id="standby-hint" class="standby-hint" aria-hidden="true">Alt+Space</span>
         </div>
 
+        <!-- EXPANDED ACTIVE BAR CONTENT -->
         <div id="active-controls" class="active-controls">
           <div id="eq-bars" class="eq-bars" data-active="false" aria-hidden="true">
             <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
@@ -90,28 +62,215 @@
           >
 
           <button id="stop-btn" class="ctrl-btn stop mag-btn" type="button" title="立即停止 (Alt+Shift+Esc)" aria-label="停止操作" hidden>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="1.5" /></svg>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="1.5"/></svg>
           </button>
 
           <button id="mic-btn" class="ctrl-btn mag-btn" type="button" title="开关语音收音" aria-label="开关语音收音">
             <svg viewBox="0 0 16 16" aria-hidden="true">
-              <rect x="5.7" y="2.2" width="4.6" height="7.4" rx="2.3" />
-              <path d="M3.5 7.8a4.5 4.5 0 0 0 9 0M8 12.3V14.2" />
+              <rect x="5.7" y="2.2" width="4.6" height="7.4" rx="2.3"/>
+              <path d="M3.5 7.8a4.5 4.5 0 0 0 9 0M8 12.3V14.2"/>
             </svg>
           </button>
 
           <button id="settings-btn" class="ctrl-btn mag-btn" type="button" title="设置" aria-label="打开设置">
             <svg viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="8" cy="8" r="2.1" />
-              <path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.7 3.7l1.1 1.1M11.2 11.2l1.1 1.1M12.3 3.7l-1.1 1.1M4.8 11.2l-1.1 1.1" />
+              <circle cx="8" cy="8" r="2.1"/>
+              <path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.7 3.7l1.1 1.1M11.2 11.2l1.1 1.1M12.3 3.7l-1.1 1.1M4.8 11.2l-1.1 1.1"/>
             </svg>
           </button>
 
-          <button id="sleep-btn" class="ctrl-btn mag-btn" type="button" title="收起到待机 (Esc)" aria-label="收起到待机">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.8 4.8l6.4 6.4m0-6.4l-6.4 6.4" /></svg>
+          <button id="sleep-btn" class="ctrl-btn mag-btn" type="button" title="收起灵动岛 (Esc)" aria-label="收起灵动岛">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.8 4.8l6.4 6.4m0-6.4l-6.4 6.4"/></svg>
           </button>
         </div>
       </form>
+
+      <!-- ==================== EXPANDED HUB BODY (Unfolds cleanly below/above anchor bar!) ==================== -->
+      <div id="hub-wrap" class="collapse-wrap">
+        <div class="collapse-inner">
+          <!-- Mode Switcher Ribbon with Liquid-Spring Sliding Pill -->
+          <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="灵动岛功能切换">
+            <div id="tab-pill" class="tab-pill" aria-hidden="true"></div>
+            <button class="mode-tab" type="button" role="tab" data-tab="ai" aria-selected="true">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l1.4 3.6L13 7l-3.6 1.4L8 12l-1.4-3.6L3 7l3.6-1.4L8 2z"/></svg>
+              <span>AI 助手</span>
+            </button>
+            <button class="mode-tab" type="button" role="tab" data-tab="media" aria-selected="false">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 12.2a1.7 1.7 0 1 1-3.4 0 1.7 1.7 0 0 1 3.4 0zm7.4-1.2a1.7 1.7 0 1 1-3.4 0 1.7 1.7 0 0 1 3.4 0z"/><path d="M6 12.2V4.3l7.4-1.5V11"/></svg>
+              <span>音乐</span>
+              <span id="dot-media" class="tab-dot" hidden></span>
+            </button>
+            <button class="mode-tab" type="button" role="tab" data-tab="shelf" aria-selected="false">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.2A1.7 1.7 0 0 1 4.2 3.5h2.5l1.3 1.5h3.8a1.7 1.7 0 0 1 1.7 1.7v4.6a1.7 1.7 0 0 1-1.7 1.7H4.2a1.7 1.7 0 0 1-1.7-1.7V5.2z"/></svg>
+              <span>文件中转</span>
+              <span id="badge-shelf" class="tab-count" hidden>0</span>
+            </button>
+            <button class="mode-tab" type="button" role="tab" data-tab="tools" aria-selected="false">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8.5" r="5"/><path d="M8 5.8v2.8l2 1.2M6.2 2h3.6"/></svg>
+              <span>效率</span>
+              <span id="dot-tools" class="tab-dot" hidden></span>
+            </button>
+          </div>
+
+          <!-- ===== PANEL 1: AI SKYDIVE ASSISTANT ===== -->
+          <div id="pane-ai" class="hub-pane" role="tabpanel">
+            <!-- Collapsible 16:10 live desktop video-stream viewport -->
+            <div id="viewport-wrap" class="collapse-wrap">
+              <div class="collapse-inner">
+                <section id="viewport" class="viewport" aria-label="实时操作画面">
+                  <img id="live-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="">
+                  <div class="vf-corners" aria-hidden="true"></div>
+                  <div class="live-chip">
+                    <span class="live-dot" aria-hidden="true"></span>
+                    <span>LIVE</span>
+                  </div>
+                  <div id="reticle" class="reticle" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M4 3l14.5 6.8-6.1 1.9-2.2 6L4 3z"/></svg>
+                    <span id="reticle-tag" class="reticle-tag"></span>
+                  </div>
+                  <div id="ripple-layer" class="ripple-layer" aria-hidden="true"></div>
+                </section>
+              </div>
+            </div>
+
+            <!-- Collapsible live status & verified reply subtitle -->
+            <div id="caption-wrap" class="collapse-wrap">
+              <div class="collapse-inner">
+                <section id="caption-area" class="caption-area" aria-live="polite">
+                  <div class="status-row">
+                    <div id="status-text" class="status-text"></div>
+                    <span id="step-timer" class="step-timer" hidden></span>
+                  </div>
+                  <div id="reply-text" class="reply-text"></div>
+                </section>
+              </div>
+            </div>
+
+            <!-- Collapsible L2 high-risk safety confirmation -->
+            <div id="approval-wrap" class="collapse-wrap">
+              <div class="collapse-inner">
+                <section id="approval-bar" class="approval-bar">
+                  <div id="approval-reason" class="approval-reason"></div>
+                  <div class="approval-actions">
+                    <button id="approval-cancel" class="pill-btn" type="button">取消</button>
+                    <button id="approval-confirm" class="pill-btn primary" type="button">确认执行</button>
+                  </div>
+                </section>
+              </div>
+            </div>
+
+            <!-- Contextual AI-Shelf quick prompt bar (appears when files are staged!) -->
+            <div id="ai-shelf-bar" class="ai-shelf-bar" hidden>
+              <span id="ai-shelf-label" class="ai-shelf-label">岛内暂存了 1 个文件</span>
+              <button id="ai-shelf-run" class="micro-chip-btn accent" type="button">让 Vesper 总结分析</button>
+            </div>
+          </div>
+
+          <!-- ===== PANEL 2: WINDOWS SMTC MEDIA DECK ===== -->
+          <div id="pane-media" class="hub-pane" role="tabpanel" hidden>
+            <div id="media-active-card" class="media-deck" hidden>
+              <div class="media-cover-wrap">
+                <img id="media-cover" class="media-cover" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="">
+                <div id="media-cover-fallback" class="media-cover-fallback" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                </div>
+              </div>
+              <div class="media-info">
+                <div class="media-title-row">
+                  <span id="media-title" class="media-title">未在播放</span>
+                  <span id="media-source" class="media-source">媒体</span>
+                </div>
+                <div id="media-artist" class="media-artist"></div>
+                <div class="media-progress-row">
+                  <div class="media-track"><div id="media-fill" class="media-fill"></div></div>
+                  <span id="media-time" class="media-time">00:00</span>
+                </div>
+                <div class="media-controls">
+                  <button id="btn-prev" class="media-btn mag-btn" type="button" title="上一首" aria-label="上一首">
+                    <svg viewBox="0 0 16 16"><path d="M3.5 3.5v9M12.5 3.8L6.2 8l6.3 4.2V3.8z" fill="currentColor" stroke="none"/></svg>
+                  </button>
+                  <button id="btn-play" class="media-btn play mag-btn" type="button" title="播放/暂停" aria-label="播放或暂停">
+                    <svg id="icon-play" viewBox="0 0 16 16"><path d="M5 3.4L12.6 8 5 12.6V3.4z" fill="currentColor" stroke="none"/></svg>
+                    <svg id="icon-pause" viewBox="0 0 16 16" hidden><rect x="4.2" y="3.5" width="2.6" height="9" rx="0.8" fill="currentColor" stroke="none"/><rect x="9.2" y="3.5" width="2.6" height="9" rx="0.8" fill="currentColor" stroke="none"/></svg>
+                  </button>
+                  <button id="btn-next" class="media-btn mag-btn" type="button" title="下一首" aria-label="下一首">
+                    <svg viewBox="0 0 16 16"><path d="M12.5 3.5v9M3.5 3.8L9.8 8l-6.3 4.2V3.8z" fill="currentColor" stroke="none"/></svg>
+                  </button>
+                  <button id="btn-ai-music" class="micro-chip-btn" type="button">喊 AI 找歌</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="media-empty" class="empty-card">
+              <span>当前暂无媒体播放，打开 QQ 音乐 / 网易云 / B 站自动联动</span>
+              <button id="btn-empty-music" class="micro-chip-btn accent" type="button">让 Vesper 放首歌</button>
+            </div>
+          </div>
+
+          <!-- ===== PANEL 3: AI-LINKED FILE DROP SHELF ===== -->
+          <div id="pane-shelf" class="hub-pane" role="tabpanel" hidden>
+            <div class="shelf-head">
+              <span class="shelf-tip">拖入文件暂存，支持拖出或交由 AI 处理</span>
+              <div class="shelf-head-actions">
+                <button id="btn-shelf-add" class="micro-chip-btn accent" type="button">+ 添加文件</button>
+                <button id="btn-shelf-clear" class="micro-chip-btn" type="button" hidden>清空</button>
+              </div>
+            </div>
+            <div id="shelf-list" class="item-list"></div>
+            <div id="shelf-empty" class="empty-card">
+              <span>把桌面文档、PDF、表格或图片拖到顶部灵动岛即可暂存</span>
+            </div>
+          </div>
+
+          <!-- ===== PANEL 4: EFFICIENCY TOOLS (HUD + POMODORO + CLIPBOARD) ===== -->
+          <div id="pane-tools" class="hub-pane" role="tabpanel" hidden>
+            <div class="hud-strip">
+              <div class="hud-stat">
+                <span class="hud-k">电量</span>
+                <span id="hud-battery" class="hud-v">--</span>
+              </div>
+              <div class="hud-stat">
+                <span class="hud-k">内存</span>
+                <span id="hud-ram" class="hud-v">--</span>
+              </div>
+              <div class="hud-vol">
+                <button id="vol-mute" class="tiny-icon-btn" type="button" title="静音切换" aria-label="静音切换">
+                  <svg viewBox="0 0 16 16"><path d="M2.5 6h2.6l3.2-2.6v9.2L5.1 10H2.5V6zM11.2 6.2l2.6 3.6m0-3.6l-2.6 3.6"/></svg>
+                </button>
+                <button id="vol-down" class="tiny-icon-btn" type="button" title="减小音量" aria-label="减小音量">
+                  <svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg>
+                </button>
+                <button id="vol-up" class="tiny-icon-btn" type="button" title="增大音量" aria-label="增大音量">
+                  <svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="timer-strip">
+              <div class="timer-left">
+                <span class="timer-label">专注倒计时</span>
+                <span id="timer-display" class="timer-display">25:00</span>
+              </div>
+              <div class="timer-actions">
+                <button class="micro-chip-btn timer-preset" type="button" data-mins="5">5m</button>
+                <button class="micro-chip-btn timer-preset" type="button" data-mins="15">15m</button>
+                <button class="micro-chip-btn timer-preset" type="button" data-mins="25">25m</button>
+                <button id="timer-toggle" class="micro-chip-btn accent" type="button">开始</button>
+                <button id="timer-reset" class="micro-chip-btn" type="button" hidden>重置</button>
+              </div>
+            </div>
+
+            <div class="clip-section">
+              <div class="clip-head">
+                <span>剪贴板历史（仅本机内存）</span>
+                <button id="btn-clip-clear" class="micro-chip-btn" type="button" hidden>清空</button>
+              </div>
+              <div id="clip-list" class="item-list compact"></div>
+              <div id="clip-empty" class="empty-inline">复制文字后自动出现在这里，支持一键发给 Vesper 翻译/解释</div>
+            </div>
+          </div>
+        </div>
+      </div>
     </main>
   </div>
 </body>

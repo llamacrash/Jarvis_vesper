@@ -105,6 +105,8 @@ export function loadConfig({ configPath = defaultConfigPath(), env = process.env
     stopShortcut: pick('VESPER_STOP_SHORTCUT') || 'Alt+Shift+Escape',
     activeWindowSeconds: clampInt(fileValues.VESPER_ACTIVE_WINDOW_SECONDS ?? env.VESPER_ACTIVE_WINDOW_SECONDS, 5, 60, 15),
     maxSteps: clampInt(fileValues.VESPER_MAX_STEPS ?? env.VESPER_MAX_STEPS, 4, 24, 14),
+    islandDock: pick('VESPER_ISLAND_DOCK') === 'bottom' ? 'bottom' : 'top',
+    autoHideFullscreen: parseBool(fileValues.VESPER_AUTO_HIDE_FULLSCREEN ?? env.VESPER_AUTO_HIDE_FULLSCREEN, true),
     configured: Boolean(brainApiKey),
   }
 }
@@ -123,6 +125,8 @@ export function saveConfigPatch(patch = {}, { configPath = defaultConfigPath() }
     stopShortcut: 'VESPER_STOP_SHORTCUT',
     activeWindowSeconds: 'VESPER_ACTIVE_WINDOW_SECONDS',
     maxSteps: 'VESPER_MAX_STEPS',
+    islandDock: 'VESPER_ISLAND_DOCK',
+    autoHideFullscreen: 'VESPER_AUTO_HIDE_FULLSCREEN',
   }
 
   mkdirSync(dirname(configPath), { recursive: true })
@@ -170,6 +174,8 @@ export function publicConfigView(config) {
     stopShortcut: config.stopShortcut,
     activeWindowSeconds: config.activeWindowSeconds,
     maxSteps: config.maxSteps,
+    islandDock: config.islandDock,
+    autoHideFullscreen: config.autoHideFullscreen,
     configured: config.configured,
     recommendedModels: RECOMMENDED_MODELS,
   }

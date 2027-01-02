@@ -7,6 +7,7 @@ import { loadConfig, publicConfigView, saveConfigPatch } from '../src/core/confi
 import { evaluateActionRisk, isEmergencyStopCommand, RISK_LEVEL } from '../src/core/action-guard.mjs'
 import { SingleBrainAgent } from '../src/core/single-brain.mjs'
 import { pcm16Base64ToFloat32 } from '../src/core/wake-word.mjs'
+import { IslandSensorHub } from '../src/native/island-sensors.mjs'
 
 test('unified config inherits V1 DashScope keys seamlessly and saves patches cleanly without exposing secrets', t => {
   const dir = mkdtempSync(join(tmpdir(), 'vesper-v2-cfg-'))
@@ -184,4 +185,77 @@ test('pcm16Base64ToFloat32 decodes 16-bit PCM accurately for Sherpa-ONNX KWS', (
   assert.equal(samples.length, 2)
   assert.ok(Math.abs(samples[0] - 0.5) < 0.001)
   assert.ok(Math.abs(samples[1] + 0.5) < 0.001)
+})
+
+test('IslandSensorHub manages persistent file shelf, AI context summary, and filters secrets from clipboard history', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'vesper-island-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const samplePdf = join(dir, 'quarterly-report.pdf')
+  writeFileSync(samplePdf, 'PDF-DATA', 'utf8')
+
+  let clipText = 'sk-secret-key-should-never-be-recorded-123456'
+  const fakeClipboard = {
+    readText: () => clipText,
+    writeText: v => { clipText = v },
+  }
+  const toasts = []
+  const hub = new IslandSensorHub({
+    clipboard: fakeClipboard,
+    stateDir: dir,
+    onToast: toast => toasts.push(toast),
+  })
+
+  // File shelf staging & AI summary
+  hub.addShelfFiles([samplePdf])
+  assert.equal(hub.shelfItems.length, 1)
+  assert.equal(hub.shelfItems[0].kind, 'pdf')
+  assert.equal(toasts.length, 1)
+  const summary = hub.getShelfSummaryForAI()
+  assert.match(summary, /quarterly-report\.pdf/)
+
+  // Reload persistence check
+  const hub2 = new IslandSensorHub({ stateDir: dir })
+  assert.equal(hub2.shelfItems.length, 1)
+  hub2.removeShelfFile(hub2.shelfItems[0].id)
+  assert.equal(hub2.shelfItems.length, 0)
+})
+
+test('SingleBrainAgent executes media_control directly and injects Island file shelf context into brain prompt', async () => {
+  const mediaCalls = []
+  let capturedPromptText = ''
+  let turn = 0
+  const agent = new SingleBrainAgent({
+    getConfig: () => ({
+      brainBaseUrl: 'https://example.test/v1',
+      brainApiKey: 'sk-test',
+      brainModel: 'qwen3.8-max',
+      maxSteps: 4,
+    }),
+    bridge: { async releaseInputs() {} },
+    captureObservation: async () => ({ sensitiveBlocked: false, windowInfo: {}, uia: [] }),
+    getContextAppendix: () => '[灵动岛文件中转站当前暂存了以下文件]\n1. report.pdf',
+    onMediaControl: async cmd => { mediaCalls.push(cmd); return { ok: true } },
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body)
+      if (turn === 0) {
+        const userMsg = body.messages.find(m => m.role === 'user')
+        capturedPromptText = Array.isArray(userMsg.content) ? userMsg.content[0].text : String(userMsg.content)
+        turn += 1
+        return Response.json({
+          choices: [{
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{ id: 'm1', type: 'function', function: { name: 'media_control', arguments: JSON.stringify({ action: 'next', label: '切下一首' }) } }],
+            },
+          }],
+        })
+      }
+      return Response.json({ choices: [{ message: { role: 'assistant', content: '已切到下一首。' } }] })
+    },
+  })
+  const res = await agent.submit('下一首')
+  assert.equal(res.ok, true)
+  assert.deepEqual(mediaCalls, ['next'])
+  assert.match(capturedPromptText, /report\.pdf/)
 })

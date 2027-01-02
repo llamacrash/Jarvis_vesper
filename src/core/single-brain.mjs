@@ -261,6 +261,21 @@ export const BRAIN_TOOLS = Object.freeze([
   {
     type: 'function',
     function: {
+      name: 'media_control',
+      description: '毫秒级直接控制 Windows 系统正在播放的音乐/视频（QQ音乐、网易云、Spotify、浏览器等）：播放/暂停、下一首、上一首。用户说“暂停音乐/下一首/继续播放”时优先调用此工具！',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['play_pause', 'next', 'prev'], description: '媒体控制指令' },
+          label: { type: 'string', description: '简短中文说明（如“切到下一首”）' },
+        },
+        required: ['action'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'wait',
       description: '等待应用启动或网页加载稳定（200~2500ms）。',
       parameters: {
@@ -319,6 +334,8 @@ export class SingleBrainAgent {
     getConfig,
     bridge,
     captureObservation,
+    getContextAppendix = null,
+    onMediaControl = null,
     onState = () => {},
     onApprovalRequest = null,
     fetchImpl = fetch,
@@ -326,6 +343,8 @@ export class SingleBrainAgent {
     this.getConfig = getConfig
     this.bridge = bridge
     this.captureObservation = captureObservation
+    this.getContextAppendix = getContextAppendix
+    this.onMediaControl = onMediaControl
     this.onState = onState
     this.fetchImpl = fetchImpl
     this.guard = new ActionGuard({
@@ -446,6 +465,9 @@ export class SingleBrainAgent {
           const metaLines = []
           if (pendingUserText) metaLines.push(pendingUserText)
           else metaLines.push('请结合最新屏幕截图和上一步工具执行结果，继续完成用户目标；若目标已全部完成，请直接用简洁中文回复用户。')
+
+          const appendix = typeof this.getContextAppendix === 'function' ? String(this.getContextAppendix() || '').trim() : ''
+          if (appendix && step === 0) metaLines.push(appendix)
 
           if (lastObservation?.sensitiveBlocked) {
             metaLines.push(`[隐私保护] 当前前台窗口「${lastObservation.windowInfo?.title || lastObservation.windowInfo?.processName || '敏感窗口'}」属于受保护的支付/密码界面，已屏蔽截屏，禁止自动操作此窗口。`)
@@ -793,6 +815,13 @@ export class SingleBrainAgent {
         }
         case 'run_python': {
           return { result: await this.bridge.runPython(args.code, { signal }), visualChanged: false }
+        }
+        case 'media_control': {
+          const act = String(args.action || 'play_pause')
+          const res = typeof this.onMediaControl === 'function'
+            ? await this.onMediaControl(act)
+            : await this.bridge.mediaKey(act)
+          return { result: { ok: true, action: act, ...(res || {}) }, visualChanged: false }
         }
         case 'wait': {
           const ms = Math.max(150, Math.min(2500, Number(args.ms) || 500))

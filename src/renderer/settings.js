@@ -13,7 +13,7 @@ const panels = {
 const tabTitles = {
   brain: '主大脑模型',
   voice: '语音唤醒与转写',
-  system: '安全防护与运行',
+  system: '灵动岛与安全防护',
 }
 
 const modelGrid = document.querySelector('#model-grid')
@@ -32,6 +32,8 @@ const activeWindowInput = document.querySelector('#activeWindowSeconds')
 const windowVal = document.querySelector('#window-val')
 const maxStepsInput = document.querySelector('#maxSteps')
 const stepsVal = document.querySelector('#steps-val')
+const dockRadios = [...document.querySelectorAll('input[name="islandDock"]')]
+const autoHideFullscreenInput = document.querySelector('#autoHideFullscreen')
 const asrModelInput = document.querySelector('#asrModel')
 const asrUrlInput = document.querySelector('#asrUrl')
 const testBtn = document.querySelector('#test-btn')
@@ -405,8 +407,8 @@ toggleKeyBtn?.addEventListener('click', () => {
   const show = apiKeyInput.type === 'password'
   apiKeyInput.type = show ? 'text' : 'password'
   toggleKeyBtn.setAttribute('aria-pressed', show ? 'true' : 'false')
-  toggleKeyBtn.querySelector('.eye-open').hidden = show
-  toggleKeyBtn.querySelector('.eye-closed').hidden = !show
+  toggleKeyBtn.querySelector('.eye-open').toggleAttribute('hidden', show)
+  toggleKeyBtn.querySelector('.eye-closed').toggleAttribute('hidden', !show)
 })
 
 // --- 7. Interactive Keycap Hotkey Recorders ---
@@ -509,7 +511,8 @@ maxStepsInput.addEventListener('input', () => {
   markDirty(true)
 })
 
-for (const el of [customModelInput, baseUrlInput, apiKeyInput, wakeEnabledInput, asrModelInput, asrUrlInput]) {
+for (const el of [customModelInput, baseUrlInput, apiKeyInput, wakeEnabledInput, asrModelInput, asrUrlInput, autoHideFullscreenInput, ...dockRadios]) {
+  if (!el) continue
   el.addEventListener('input', () => {
     if (el === customModelInput) syncModelUI()
     markDirty(true)
@@ -522,6 +525,7 @@ function collectPatch() {
   const model = selectedModelId === '__custom__'
     ? customModelInput.value.trim()
     : selectedModelId
+  const dock = dockRadios.find(r => r.checked)?.value || 'top'
   return {
     brainModel: model,
     brainBaseUrl: baseUrlInput.value.trim(),
@@ -531,6 +535,8 @@ function collectPatch() {
     stopShortcut: stopShortcutVal || 'Alt+Shift+Escape',
     activeWindowSeconds: Number(activeWindowInput.value) || 15,
     maxSteps: Number(maxStepsInput.value) || 14,
+    islandDock: dock,
+    autoHideFullscreen: autoHideFullscreenInput ? autoHideFullscreenInput.checked : true,
     asrModel: asrModelInput.value.trim() || 'qwen3-asr-flash-realtime',
     asrUrl: asrUrlInput.value.trim(),
   }
@@ -557,6 +563,9 @@ async function init() {
   syncRange(activeWindowInput, windowVal, '秒')
   maxStepsInput.value = String(cfg.maxSteps || 14)
   syncRange(maxStepsInput, stepsVal, '步')
+  const dock = cfg.islandDock === 'bottom' ? 'bottom' : 'top'
+  dockRadios.forEach(r => { r.checked = r.value === dock })
+  if (autoHideFullscreenInput) autoHideFullscreenInput.checked = cfg.autoHideFullscreen !== false
 
   asrModelInput.value = cfg.asrModel || 'qwen3-asr-flash-realtime'
   asrUrlInput.value = cfg.asrUrl || ''

@@ -801,6 +801,42 @@ input:focus-visible {
 }
 
 .switch-card:has(input:focus-visible) { outline: 2px solid var(--sky); outline-offset: 2px; }
+.switch-card.compact { padding: 10px 13px; border-radius: 11px; align-self: end; min-height: 54px; }
+.switch-card.compact .switch-copy strong { font-size: 12.5px; }
+.switch-card.compact .switch-copy span { font-size: 11.5px; }
+
+.dock-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  min-height: 54px;
+  align-items: stretch;
+}
+
+.dock-opt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-dim);
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.dock-opt:hover { color: var(--ink); background: rgba(255, 255, 255, 0.05); }
+.dock-opt:has(input:checked) {
+  color: var(--ink);
+  background: linear-gradient(135deg var(--in-oklab), rgba(92, 200, 255, 0.16) 0%, rgba(129, 140, 248, 0.12) 100%);
+  border-color: rgba(92, 200, 255, 0.36);
+}
+.dock-opt:has(input:focus-visible) { outline: 2px solid var(--sky); outline-offset: 1px; }
 .switch-copy strong { display: block; font-size: 13.5px; font-weight: 600; color: var(--ink); }
 .switch-copy span { display: block; font-size: 12px; color: var(--ink-dim); margin-top: 2px; }
 .switch-control { position: relative; flex: none; display: inline-flex; }

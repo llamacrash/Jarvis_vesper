@@ -6,12 +6,15 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   desktopCapturer,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
   screen,
+  shell,
   Tray,
 } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -23,6 +26,7 @@ import { LocalWakeWordEngine } from '../core/wake-word.mjs'
 import { PureAsrClient } from '../core/asr-client.mjs'
 import { SingleBrainAgent } from '../core/single-brain.mjs'
 import { WinNativeBridge } from '../native/win-bridge.mjs'
+import { IslandSensorHub } from '../native/island-sensors.mjs'
 
 app.setName('Vesper')
 
@@ -69,23 +73,39 @@ let lastCapsuleState = {
 }
 const pendingApprovals = new Map()
 
-const STAGE_WIDTH = 520
-const STAGE_HEIGHT = 440
+const STAGE_WIDTH = 560
+const STAGE_HEIGHT = 460
+const STAGE_TOP_PAD = 14
 const STAGE_BOTTOM_PAD = 56
 
-// --- Anchor Persistence (fixed stage window: ZERO setBounds flicker, ZERO shadow clipping!) ---
+// --- Anchor Persistence (Top Dynamic Island default; Bottom Dock optional — ZERO setBounds flicker!) ---
+function defaultAnchorForDock(dock = config.islandDock) {
+  const { workArea } = screen.getPrimaryDisplay()
+  if (dock === 'bottom') {
+    return {
+      dock: 'bottom',
+      centerX: Math.round(workArea.x + workArea.width / 2),
+      edgeY: workArea.y + workArea.height - 18,
+    }
+  }
+  return {
+    dock: 'top',
+    centerX: Math.round(workArea.x + workArea.width / 2),
+    edgeY: workArea.y + 8,
+  }
+}
+
 function loadAnchor() {
+  const dock = config.islandDock || 'top'
   try {
     if (existsSync(POS_PATH)) {
       const parsed = JSON.parse(readFileSync(POS_PATH, 'utf8'))
-      if (Number.isFinite(parsed?.centerX) && Number.isFinite(parsed?.bottomY)) return parsed
+      if (parsed?.dock === dock && Number.isFinite(parsed?.centerX) && Number.isFinite(parsed?.edgeY)) {
+        return parsed
+      }
     }
   } catch {}
-  const { workArea } = screen.getPrimaryDisplay()
-  return {
-    centerX: Math.round(workArea.x + workArea.width / 2),
-    bottomY: workArea.y + workArea.height - 20,
-  }
+  return defaultAnchorForDock(dock)
 }
 
 function saveAnchor(anchor) {
@@ -97,16 +117,22 @@ function saveAnchor(anchor) {
 }
 
 function stageBoundsForAnchor(anchor) {
-  const display = screen.getDisplayNearestPoint({ x: anchor.centerX, y: anchor.bottomY })
+  const display = screen.getDisplayNearestPoint({ x: anchor.centerX, y: anchor.edgeY })
   const wa = display.workArea
   const x = Math.max(wa.x - 56, Math.min(wa.x + wa.width - STAGE_WIDTH + 56, Math.round(anchor.centerX - STAGE_WIDTH / 2)))
-  const y = Math.max(wa.y - 40, Math.min(wa.y + wa.height - STAGE_HEIGHT + STAGE_BOTTOM_PAD, Math.round(anchor.bottomY - STAGE_HEIGHT + STAGE_BOTTOM_PAD)))
+  let y
+  if (anchor.dock === 'bottom') {
+    y = Math.max(wa.y - 40, Math.min(wa.y + wa.height - STAGE_HEIGHT + STAGE_BOTTOM_PAD, Math.round(anchor.edgeY - STAGE_HEIGHT + STAGE_BOTTOM_PAD)))
+  } else {
+    y = Math.max(wa.y - STAGE_TOP_PAD, Math.min(wa.y + wa.height - 120, Math.round(anchor.edgeY - STAGE_TOP_PAD)))
+  }
   return { x, y, width: STAGE_WIDTH, height: STAGE_HEIGHT }
 }
 
-function layoutCapsule() {
+function layoutCapsule({ resetToDock = false } = {}) {
   if (!capsuleWindow || capsuleWindow.isDestroyed()) return
-  const anchor = savedAnchor || loadAnchor()
+  const dock = config.islandDock || 'top'
+  const anchor = resetToDock ? defaultAnchorForDock(dock) : (savedAnchor?.dock === dock ? savedAnchor : loadAnchor())
   savedAnchor = anchor
   const next = stageBoundsForAnchor(anchor)
   const cur = capsuleWindow.getBounds()
@@ -116,17 +142,40 @@ function layoutCapsule() {
 }
 
 function pushState(patch = {}) {
+  const fullscreenHidden = Boolean(
+    config.autoHideFullscreen
+    && sensors?.fullscreen
+    && currentView === 'standby'
+    && !agent.isRunning,
+  )
   lastCapsuleState = {
     ...lastCapsuleState,
     ...patch,
     view: currentView,
+    dock: config.islandDock || 'top',
+    fullscreenHidden,
     model: config.brainModel,
     wakeShortcut: config.wakeShortcut,
     asrActive: Boolean(asrClient?.active || asrClient?.connectPromise),
     wakeReady: wakeEngine.ready && config.wakeWordEnabled,
   }
+  if (fullscreenHidden && capsuleWindow && !capsuleWindow.isDestroyed()) {
+    capsuleWindow.setIgnoreMouseEvents(true, { forward: true })
+  }
   if (capsuleReady && capsuleWindow && !capsuleWindow.isDestroyed()) {
     capsuleWindow.webContents.send('vesper:state', lastCapsuleState)
+  }
+}
+
+function pushIslandData() {
+  if (capsuleReady && capsuleWindow && !capsuleWindow.isDestroyed()) {
+    capsuleWindow.webContents.send('vesper:island-data', sensors.snapshot())
+  }
+}
+
+function pushToast(toast) {
+  if (capsuleReady && capsuleWindow && !capsuleWindow.isDestroyed()) {
+    capsuleWindow.webContents.send('vesper:toast', toast)
   }
 }
 
@@ -274,11 +323,24 @@ function stopLiveFeed() {
   liveFeedBusy = false
 }
 
+const sensors = new IslandSensorHub({
+  bridge,
+  clipboard,
+  stateDir: STATE_DIR,
+  onUpdate: () => {
+    pushIslandData()
+    pushState({})
+  },
+  onToast: toast => pushToast(toast),
+})
+
 // --- Single-Brain Skydive Agent ---
 const agent = new SingleBrainAgent({
   getConfig: () => config,
   bridge,
   captureObservation,
+  getContextAppendix: () => sensors.getShelfSummaryForAI(),
+  onMediaControl: cmd => sensors.mediaCommand(cmd),
   onApprovalRequest: ({ verdict }) => new Promise(resolveApproval => {
     const id = randomUUID()
     const timer = setTimeout(() => {
@@ -395,25 +457,27 @@ function startAsr() {
   })
 }
 
-function wakeCapsule({ source = 'shortcut', enableAsr = true, focusInput = false } = {}) {
-  log('capsule.wake', { source, enableAsr })
+function wakeCapsule({ source = 'shortcut', enableAsr = true, focusInput = false, tab = 'ai' } = {}) {
+  log('capsule.wake', { source, enableAsr, tab })
   currentView = agent.isRunning && lastCapsuleState.liveFrame ? 'live' : 'active'
   if (capsuleWindow && !capsuleWindow.isDestroyed()) {
-    if (focusInput) {
+    if (focusInput || tab !== 'ai') {
       capsuleWindow.setIgnoreMouseEvents(false)
       capsuleWindow.show()
-      capsuleWindow.focus()
+      if (focusInput) capsuleWindow.focus()
     } else {
       capsuleWindow.showInactive()
     }
   }
-  if (enableAsr && config.asrApiKey) startAsr()
+  if (enableAsr && tab === 'ai' && config.asrApiKey) startAsr()
   pushState({
-    phase: enableAsr ? 'listening' : 'idle',
-    status: enableAsr ? '正在聆听…' : 'Vesper 就绪',
-    focusInput,
+    phase: enableAsr && tab === 'ai' ? 'listening' : 'idle',
+    status: enableAsr && tab === 'ai' ? '正在聆听…' : 'Vesper',
+    activeTab: tab,
+    focusInput: focusInput && tab === 'ai',
   })
-  scheduleStandby()
+  if (tab === 'ai') scheduleStandby()
+  else clearTimeout(activeIdleTimer)
 }
 
 function sleepCapsule() {
@@ -593,10 +657,16 @@ function registerShortcuts() {
 // --- IPC Wiring ---
 ipcMain.on('vesper:capsule-ready', () => {
   capsuleReady = true
+  pushIslandData()
   pushState({})
   pushAudioMode()
 })
-ipcMain.on('vesper:wake', () => wakeCapsule({ source: 'click', enableAsr: true, focusInput: true }))
+ipcMain.on('vesper:wake', (_ev, opts) => wakeCapsule({
+  source: 'click',
+  enableAsr: opts?.enableAsr !== undefined ? Boolean(opts.enableAsr) : (opts?.tab || 'ai') === 'ai',
+  focusInput: opts?.focusInput !== undefined ? Boolean(opts.focusInput) : (opts?.tab || 'ai') === 'ai',
+  tab: opts?.tab || 'ai',
+}))
 ipcMain.on('vesper:sleep', () => sleepCapsule())
 ipcMain.on('vesper:stop', () => emergencyStop())
 ipcMain.on('vesper:open-settings', () => openSettingsWindow())
@@ -620,7 +690,34 @@ ipcMain.on('vesper:audio-chunk', (_ev, base64, sampleRate) => {
 ipcMain.handle('vesper:submit-text', async (_ev, text) => {
   clearTimeout(activeIdleTimer)
   if (currentView === 'standby') currentView = 'active'
+  pushState({ activeTab: 'ai' })
   return agent.submit(text)
+})
+ipcMain.handle('vesper:media-control', (_ev, cmd) => sensors.mediaCommand(cmd))
+ipcMain.handle('vesper:volume-control', (_ev, action) => bridge.volumeControl(action || 'mute', 4))
+ipcMain.handle('vesper:clip-copy', (_ev, id) => sensors.copyClipItem(id))
+ipcMain.handle('vesper:clip-clear', () => { sensors.clearClipboard(); return true })
+ipcMain.handle('vesper:shelf-add', (_ev, paths) => sensors.addShelfFiles(paths))
+ipcMain.handle('vesper:shelf-pick', async () => {
+  const res = await dialog.showOpenDialog({
+    title: '选择要暂存到 Vesper 灵动岛的文件',
+    properties: ['openFile', 'multiSelections'],
+  })
+  if (res.canceled || !res.filePaths?.length) return sensors.shelfItems
+  return sensors.addShelfFiles(res.filePaths)
+})
+ipcMain.handle('vesper:shelf-remove', (_ev, id) => sensors.removeShelfFile(id))
+ipcMain.handle('vesper:shelf-clear', () => { sensors.clearShelf(); return true })
+ipcMain.on('vesper:shelf-reveal', (_ev, filePath) => {
+  if (typeof filePath === 'string' && existsSync(filePath)) shell.showItemInFolder(filePath)
+})
+ipcMain.on('vesper:shelf-drag', (ev, filePath) => {
+  if (typeof filePath !== 'string' || !existsSync(filePath)) return
+  let icon = nativeImage.createFromPath(ICON_PATH)
+  if (!icon.isEmpty()) icon = icon.resize({ width: 32, height: 32 })
+  try {
+    ev.sender.startDrag({ file: filePath, icon })
+  } catch {}
 })
 ipcMain.on('vesper:approval-response', (_ev, id, approved) => {
   pendingApprovals.get(id)?.resolve(Boolean(approved))
@@ -644,16 +741,26 @@ ipcMain.on('vesper:drag-move', (_ev, dx, dy) => {
 ipcMain.on('vesper:drag-end', () => {
   if (!capsuleWindow || capsuleWindow.isDestroyed()) return
   const b = capsuleWindow.getBounds()
-  saveAnchor({ centerX: Math.round(b.x + b.width / 2), bottomY: b.y + b.height - STAGE_BOTTOM_PAD })
+  const dock = config.islandDock || 'top'
+  saveAnchor({
+    dock,
+    centerX: Math.round(b.x + b.width / 2),
+    edgeY: dock === 'bottom' ? (b.y + b.height - STAGE_BOTTOM_PAD) : (b.y + STAGE_TOP_PAD),
+  })
   dragOrigin = null
 })
 
 ipcMain.handle('vesper:settings-load', () => publicConfigView(config))
 ipcMain.handle('vesper:settings-save', (_ev, patch) => {
+  const prevDock = config.islandDock
   config = saveConfigPatch(patch)
   wakeEngine.setEnabled(config.wakeWordEnabled)
   registerShortcuts()
   createTray()
+  if (config.islandDock !== prevDock) {
+    saveAnchor(defaultAnchorForDock(config.islandDock))
+    layoutCapsule({ resetToDock: true })
+  }
   pushAudioMode()
   pushState({})
   return publicConfigView(config)
@@ -693,8 +800,9 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => wakeCapsule({ source: 'second-instance', enableAsr: true, focusInput: true }))
 
   app.whenReady().then(() => {
-    log('app.starting', { version: app.getVersion(), model: config.brainModel, wakeWordEnabled: config.wakeWordEnabled })
+    log('app.starting', { version: app.getVersion(), model: config.brainModel, wakeWordEnabled: config.wakeWordEnabled, dock: config.islandDock })
     wakeEngine.setEnabled(config.wakeWordEnabled)
+    sensors.start()
     overlayWindow = createOverlayWindow()
     capsuleWindow = createCapsuleWindow()
     createTray()
@@ -707,6 +815,7 @@ if (!app.requestSingleInstanceLock()) {
     globalShortcut.unregisterAll()
     stopAsr()
     stopLiveFeed()
+    sensors.stop()
     bridge.close()
     tray?.destroy()
   })

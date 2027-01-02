@@ -217,6 +217,14 @@ export class WinNativeBridge {
     return this.callWorker('volume_control', { action, steps })
   }
 
+  async islandStatus() {
+    return this.callWorker('island_status', {}, 2500).catch(() => ({ battery: null, fullscreen: false }))
+  }
+
+  async mediaKey(action = 'play_pause') {
+    return this.callWorker('media_key', { action }, 2500).catch(() => ({ ok: false }))
+  }
+
   async systemInfo() {
     const total = totalmem()
     const free = freemem()
