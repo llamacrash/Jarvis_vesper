@@ -508,13 +508,14 @@ function openSettingsWindow() {
     return
   }
   settingsWindow = new BrowserWindow({
-    width: 560,
-    height: 700,
-    minWidth: 480,
+    width: 800,
+    height: 648,
+    minWidth: 700,
     minHeight: 560,
-    title: 'Vesper 设置',
+    title: 'Vesper',
     icon: ICON_PATH,
-    backgroundColor: '#121317',
+    titleBarStyle: 'hidden',
+    backgroundColor: '#090b10',
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -682,6 +683,7 @@ ipcMain.handle('vesper:settings-test', async (_ev, patch) => {
     return { ok: false, error: err?.message || String(err) }
   }
 })
+ipcMain.on('vesper:settings-minimize', () => settingsWindow?.minimize())
 ipcMain.on('vesper:settings-close', () => settingsWindow?.close())
 
 // --- App Boot ---

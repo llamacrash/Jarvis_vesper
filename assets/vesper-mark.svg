@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="256" y1="24" x2="256" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#191e2b"/>
+      <stop offset="52%" stop-color="#0d1018"/>
+      <stop offset="100%" stop-color="#07090e"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="256" y1="24" x2="256" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="28%" stop-color="#9ce0ff" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+    <radialGradient id="aura" cx="50%" cy="46%" r="44%">
+      <stop offset="0%" stop-color="#5cc8ff" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#1d6de0" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0d1018" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orb" cx="38%" cy="34%" r="64%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="28%" stop-color="#9ce0ff"/>
+      <stop offset="68%" stop-color="#1f7ae0"/>
+      <stop offset="100%" stop-color="#0a2552"/>
+    </radialGradient>
+    <linearGradient id="wingL" x1="126" y1="154" x2="256" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f2f9ff"/>
+      <stop offset="48%" stop-color="#7dd3fc"/>
+      <stop offset="100%" stop-color="#1d6de0"/>
+    </linearGradient>
+    <linearGradient id="wingR" x1="386" y1="154" x2="256" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#b8e9ff"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#144ea8"/>
+    </linearGradient>
+    <radialGradient id="spec" cx="35%" cy="30%" r="45%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="squircle">
+      <rect x="24" y="24" width="464" height="464" rx="116"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <rect x="24" y="24" width="464" height="464" rx="116" fill="url(#bg)"/>
+    <circle cx="256" cy="240" r="210" fill="url(#aura)"/>
+
+    <!-- Precision optical aperture ring -->
+    <circle cx="256" cy="256" r="158" stroke="#9ce0ff" stroke-opacity="0.12" stroke-width="2"/>
+
+    <!-- Signature Vesper light-prism V wings embracing the sapphire lens core -->
+    <path d="M128 158 C126 146 136 138 148 143 L192 162 C200 165 206 172 209 180 L256 312 L256 392 C244 392 234 385 229 373 L131 171 C129 167 128 162 128 158 Z" fill="url(#wingL)"/>
+    <path d="M384 158 C386 146 376 138 364 143 L320 162 C312 165 306 172 303 180 L256 312 L256 392 C268 392 278 385 283 373 L381 171 C383 167 384 162 384 158 Z" fill="url(#wingR)"/>
+
+    <!-- Luminous Sapphire Core Orb nested in the optical V cradle -->
+    <circle cx="256" cy="204" r="56" fill="url(#orb)"/>
+    <circle cx="256" cy="204" r="56" fill="url(#spec)"/>
+    <circle cx="256" cy="204" r="55" stroke="#ffffff" stroke-opacity="0.35" stroke-width="2"/>
+
+    <!-- Top machined bevel sheen -->
+    <rect x="25.5" y="25.5" width="461" height="461" rx="114.5" stroke="url(#rim)" stroke-width="3"/>
+  </g>
+</svg>
