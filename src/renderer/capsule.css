@@ -1,16 +1,26 @@
+/* Registered custom properties for smooth pointer-tracking rim spotlight (Modern Web Guidance) */
+@property --spot-opacity {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --spot-radius {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 96px;
+}
+
 :root {
   color-scheme: dark;
-  /* Crisp OpenAI Skydive Smoked Crystal — neutral obsidian glass, zero muddy gray cast */
-  --crystal-bg: rgba(14, 15, 19, 0.84);
-  --crystal-bg-standby: rgba(16, 17, 22, 0.78);
-  --crystal-rim: rgba(255, 255, 255, 0.14);
-  --crystal-rim-hover: rgba(255, 255, 255, 0.24);
-  --crystal-sheen: rgba(255, 255, 255, 0.22);
-  --ink: #f7f8fa;
-  --ink-secondary: #a1a7b3;
-  --ink-muted: #6f7685;
+  --in-oklab: ;
+  /* Machined Obsidian Lens palette — rich anodized dark surface, razor-clean on white & dark desktops */
+  --ink: #f5f7fa;
+  --ink-secondary: #9aa3b2;
+  --ink-muted: #7e8796;
   --sky: #5cc8ff;
-  --sky-soft: rgba(92, 200, 255, 0.18);
+  --sky-bright: #9ce0ff;
+  --sky-soft: rgba(92, 200, 255, 0.16);
   --stop: #ef4444;
   --font-sans: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
@@ -18,6 +28,12 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   font: 13px/1.45 var(--font-sans);
   background: transparent;
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+  }
 }
 
 * {
@@ -42,11 +58,11 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Generous 44px transparent stage margin guarantees multi-layer shadows NEVER clip! */
+/* 56px bottom & 62px side transparent runway: physically tight shadow reaches 0.00 alpha well before window bounds */
 .stage {
   width: 100%;
   height: 100%;
-  padding: 28px 44px 36px;
+  padding: 28px 56px 56px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -54,62 +70,154 @@ html, body {
   background: transparent;
 }
 
-/* Single morphing Dynamic-Island / Skydive smoked-crystal capsule */
+/* Single morphing Machined Obsidian Dynamic-Island capsule */
 .island {
   position: relative;
-  width: 124px;
+  width: 112px;
   border-radius: 23px;
-  background: rgba(16, 17, 22, 0.82);
-  border: 1px solid var(--crystal-rim);
+  /* Rich anodized obsidian gradient — eliminates washed-out gray PNG sticker look on white pages */
+  background: linear-gradient(180deg var(--in-oklab), rgba(22, 25, 33, 0.96) 0%, rgba(11, 13, 18, 0.97) 58%, rgba(8, 10, 14, 0.98) 100%);
+  /* Crisp 0.5px cool-slate keyline + ultra-clean Apple Dynamic Island physical elevation (zero muddy sticker haze!) */
   box-shadow:
-    0 18px 40px -10px rgba(0, 0, 0, 0.48),
-    0 6px 16px -4px rgba(0, 0, 0, 0.30),
-    inset 0 1px 0 var(--crystal-sheen);
-  color: #f7f8fa;
+    0 0 0 0.5px rgba(10, 14, 24, 0.24),
+    0 1px 2px rgba(10, 14, 24, 0.18),
+    0 4px 10px -2px rgba(10, 14, 24, 0.14),
+    0 10px 22px -6px rgba(10, 14, 24, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.52),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.055);
+  color: var(--ink);
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  --mx: 50%;
+  --my: 50%;
+  --spot-opacity: 0;
+  --spot-radius: 96px;
   transition:
-    width 380ms var(--ease-morph),
-    border-radius 360ms var(--ease-morph),
-    background-color 260ms ease,
-    border-color 220ms ease,
-    box-shadow 340ms var(--ease-morph),
-    transform 240ms var(--ease-out);
-  will-change: width, transform;
+    width 360ms var(--ease-morph),
+    border-radius 340ms var(--ease-morph),
+    box-shadow 260ms var(--ease-out),
+    transform 240ms var(--ease-out),
+    --spot-opacity 220ms ease,
+    --spot-radius 280ms var(--ease-out);
+  isolation: isolate;
 }
 
 .island:hover {
-  border-color: var(--crystal-rim-hover);
+  --spot-opacity: 1;
+  --spot-radius: 132px;
 }
 
+/* Hovering standby subtly expands to whisper Alt+Space shortcut — zero clutter at rest */
 body[data-view="standby"] .island:hover {
-  transform: translateY(-2px);
+  width: 182px;
+  transform: translateY(-1.5px);
   box-shadow:
-    0 22px 44px -10px rgba(0, 0, 0, 0.54),
-    0 8px 18px -4px rgba(0, 0, 0, 0.32),
-    inset 0 1px 0 rgba(255, 255, 255, 0.30);
+    0 0 0 0.5px rgba(10, 14, 24, 0.28),
+    0 2px 4px rgba(10, 14, 24, 0.18),
+    0 6px 14px -3px rgba(10, 14, 24, 0.16),
+    0 14px 26px -8px rgba(10, 14, 24, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.52),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.island.dragging {
+  cursor: grabbing;
+  transform: scale(1.018);
+  box-shadow:
+    0 0 0 0.5px rgba(10, 14, 24, 0.30),
+    0 4px 8px rgba(10, 14, 24, 0.20),
+    0 12px 24px -4px rgba(10, 14, 24, 0.20),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09);
 }
 
 body[data-view="active"] .island,
 body[data-view="live"] .island {
-  width: 392px;
+  width: 396px;
   border-radius: 22px;
-  background: rgba(14, 15, 19, 0.86);
 }
 
-/* Crisp top specular rim accent during active thinking/observing */
+/* Interactive chamfered edge specular spotlight following cursor (CSS Mask border-only!) */
+.rim-spotlight {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 8;
+  opacity: var(--spot-opacity, 0);
+  background: radial-gradient(
+    circle var(--spot-radius, 110px) at var(--mx, 50%) var(--my, 50%),
+    rgba(156, 224, 255, 0.65) 0%,
+    rgba(255, 255, 255, 0.24) 38%,
+    transparent 74%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+/* Subtle internal brushed sheen synced to cursor */
+.island::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  opacity: calc(var(--spot-opacity, 0) * 0.55);
+  background: radial-gradient(
+    circle 150px at var(--mx, 50%) var(--my, 50%),
+    rgba(156, 224, 255, 0.07) 0%,
+    transparent 65%
+  );
+}
+
+/* Single crisp wake light sweep radiating from the orb on activation */
+.wake-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 7;
+  opacity: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(156, 224, 255, 0.08) 38%,
+    rgba(156, 224, 255, 0.22) 50%,
+    rgba(156, 224, 255, 0.06) 62%,
+    transparent 100%
+  );
+  transform: translateX(-110%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wake-sweep.fire {
+    animation: wake-sweep-run 520ms var(--ease-morph) forwards;
+  }
+}
+
+/* Crisp top optical specular hairline when thinking/observing */
 .sheen-bar {
   position: absolute;
   top: 0;
-  left: 18%;
-  right: 18%;
+  left: 16%;
+  right: 16%;
   height: 1.5px;
-  background: linear-gradient(90deg, transparent, rgba(125, 211, 252, 0.75), transparent);
+  background: linear-gradient(90deg, transparent, rgba(125, 211, 252, 0.85), transparent);
   opacity: 0;
   transition: opacity 220ms ease;
   pointer-events: none;
-  z-index: 6;
+  z-index: 9;
 }
 
 body[data-phase="thinking"] .sheen-bar,
@@ -117,14 +225,16 @@ body[data-phase="observing"] .sheen-bar {
   opacity: 1;
 }
 
-/* Continuous 60fps collapse wrapper (zero display:none jumping!) */
+/* Continuous 60fps collapse wrapper */
 .collapse-wrap {
+  position: relative;
+  z-index: 2;
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 360ms var(--ease-morph),
-    opacity 240ms ease;
+    grid-template-rows 340ms var(--ease-morph),
+    opacity 220ms ease;
 }
 
 .collapse-wrap.open {
@@ -137,14 +247,14 @@ body[data-phase="observing"] .sheen-bar {
   min-height: 0;
 }
 
-/* 1. Embedded 16:10 live desktop video-stream viewport */
+/* 1. Embedded 16:10 live desktop video-stream viewport with optical viewfinder ticks */
 .viewport {
   position: relative;
   height: 174px;
   margin: 10px 10px 0;
   border-radius: 13px;
-  background: #0a0b0e;
-  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: #06070a;
+  border: 1px solid rgba(255, 255, 255, 0.09);
   overflow: hidden;
 }
 
@@ -157,23 +267,40 @@ body[data-phase="observing"] .sheen-bar {
   pointer-events: none;
 }
 
+/* Subtle 4-corner precision viewfinder brackets */
+.vf-corners {
+  position: absolute;
+  inset: 5px;
+  pointer-events: none;
+  z-index: 3;
+  background:
+    linear-gradient(to right, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 0 0 / 7px 7px no-repeat,
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 0 0 / 7px 7px no-repeat,
+    linear-gradient(to left, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 100% 0 / 7px 7px no-repeat,
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 100% 0 / 7px 7px no-repeat,
+    linear-gradient(to right, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 0 100% / 7px 7px no-repeat,
+    linear-gradient(to top, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 0 100% / 7px 7px no-repeat,
+    linear-gradient(to left, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 100% 100% / 7px 7px no-repeat,
+    linear-gradient(to top, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 100% 100% / 7px 7px no-repeat;
+}
+
 .live-chip {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 13px;
+  left: 14px;
   z-index: 4;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 8px;
+  padding: 2.5px 8px;
   border-radius: 999px;
-  background: rgba(12, 13, 17, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(8, 10, 14, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  color: #ffffff;
+  letter-spacing: 0.05em;
+  color: #f5f7fa;
   pointer-events: none;
 }
 
@@ -201,7 +328,7 @@ body[data-phase="observing"] .sheen-bar {
   height: 16px;
   display: block;
   fill: var(--sky);
-  stroke: #0e0f13;
+  stroke: #080a0e;
   stroke-width: 1.5;
   stroke-linejoin: round;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
@@ -214,11 +341,11 @@ body[data-phase="observing"] .sheen-bar {
   top: 14px;
   left: 12px;
   max-width: 168px;
-  padding: 3px 8px;
+  padding: 2.5px 8px;
   border-radius: 999px;
-  background: rgba(14, 15, 19, 0.90);
+  background: rgba(8, 10, 14, 0.92);
   border: 1px solid rgba(92, 200, 255, 0.42);
-  color: #ffffff;
+  color: #f5f7fa;
   font-size: 11px;
   white-space: nowrap;
   overflow: hidden;
@@ -254,7 +381,7 @@ body[data-phase="observing"] .sheen-bar {
 
 /* 2. Clean live status & verified subtitle area */
 .caption-area {
-  padding: 12px 16px 4px;
+  padding: 11px 15px 4px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -264,6 +391,13 @@ body[data-phase="observing"] .sheen-bar {
   scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
+.status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .status-text {
   font-size: 11.5px;
   font-weight: 500;
@@ -271,6 +405,16 @@ body[data-phase="observing"] .sheen-bar {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.step-timer {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sky-bright);
+  opacity: 0.88;
 }
 
 body[data-phase="error"] .status-text { color: #fca5a5; }
@@ -283,6 +427,12 @@ body[data-phase="error"] .status-text { color: #fca5a5; }
 }
 
 .reply-text:empty { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .reply-text.fresh {
+    animation: text-settle 240ms var(--ease-out) both;
+  }
+}
 
 /* 3. L2 Safety approval panel */
 .approval-bar {
@@ -310,7 +460,7 @@ body[data-phase="error"] .status-text { color: #fca5a5; }
 
 .pill-btn {
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.08);
   color: var(--ink);
   height: 28px;
@@ -323,13 +473,16 @@ body[data-phase="error"] .status-text { color: #fca5a5; }
 
 .pill-btn:hover { background: rgba(255, 255, 255, 0.16); }
 .pill-btn:active { transform: scale(0.95); }
+.pill-btn:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
 .pill-btn.primary { background: #dc2626; border-color: transparent; color: #ffffff; }
 .pill-btn.primary:hover { background: #b91c1c; }
 
 /* 4. Continuous morph command bar */
 .bar {
+  position: relative;
+  z-index: 2;
   height: 46px;
-  padding: 0 9px 0 9px;
+  padding: 0 9px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -351,9 +504,9 @@ body[data-phase="error"] .status-text { color: #fca5a5; }
   transition: transform 200ms var(--ease-out);
 }
 
-.orb-trigger:hover { transform: scale(1.08); }
+.orb-trigger:hover { transform: scale(1.07); }
 .orb-trigger:active { transform: scale(0.94); }
-.orb-trigger:focus-visible { outline: 1.5px solid var(--sky); outline-offset: 2px; }
+.orb-trigger:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
 
 #orb-canvas {
   width: 28px;
@@ -362,18 +515,43 @@ body[data-phase="error"] .status-text { color: #fca5a5; }
   border-radius: 50%;
 }
 
+.standby-cluster {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+body:not([data-view="standby"]) .standby-cluster {
+  display: none;
+}
+
 .standby-label {
   font-size: 13.5px;
   font-weight: 500;
   letter-spacing: -0.01em;
   color: var(--ink);
   white-space: nowrap;
-  cursor: pointer;
-  transition: opacity 180ms ease, width 240ms var(--ease-morph);
 }
 
-body:not([data-view="standby"]) .standby-label {
-  display: none;
+.standby-hint {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 200ms ease 40ms, transform 260ms var(--ease-out) 30ms;
+}
+
+body[data-view="standby"] .island:hover .standby-hint {
+  opacity: 1;
+  transform: translateX(0);
 }
 
 .active-controls {
@@ -382,9 +560,10 @@ body:not([data-view="standby"]) .standby-label {
   display: flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
   opacity: 0;
-  transform: translateX(6px);
-  transition: opacity 240ms ease 80ms, transform 300ms var(--ease-morph) 60ms;
+  transform: translateX(8px);
+  transition: opacity 180ms ease 140ms, transform 260ms var(--ease-morph) 110ms;
 }
 
 body[data-view="standby"] .active-controls {
@@ -396,12 +575,12 @@ body:not([data-view="standby"]) .active-controls {
   transform: translateX(0);
 }
 
-/* Reactive 4-bar voice waveform (dances live to microphone amplitude!) */
+/* Reactive 7-bar mirrored micro voice spectrum (dances live to microphone RMS!) */
 .eq-bars {
   display: inline-flex;
   align-items: center;
-  gap: 2.5px;
-  height: 16px;
+  gap: 2px;
+  height: 18px;
   padding: 0 3px;
   flex: none;
 }
@@ -411,11 +590,11 @@ body:not([data-view="standby"]) .active-controls {
 }
 
 .eq-bars span {
-  width: 2.5px;
+  width: 2px;
   height: 4px;
   border-radius: 999px;
   background: var(--sky);
-  transition: height 75ms ease-out;
+  transition: height 65ms ease-out;
 }
 
 .cmd-input {
@@ -434,6 +613,10 @@ body:not([data-view="standby"]) .active-controls {
   color: var(--ink-muted);
 }
 
+.cmd-input:focus-visible {
+  outline: none;
+}
+
 .ctrl-btn {
   appearance: none;
   border: 0;
@@ -448,11 +631,11 @@ body:not([data-view="standby"]) .active-controls {
   align-items: center;
   justify-content: center;
   flex: none;
-  transition: background-color 150ms ease, color 150ms ease, transform 140ms var(--ease-out);
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--ease-out);
 }
 
 .ctrl-btn:hover {
-  background: rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.10);
   color: var(--ink);
 }
 
@@ -461,7 +644,7 @@ body:not([data-view="standby"]) .active-controls {
 }
 
 .ctrl-btn:focus-visible {
-  outline: 1.5px solid var(--sky);
+  outline: 2px solid var(--sky);
   outline-offset: -1px;
 }
 
@@ -477,7 +660,7 @@ body:not([data-view="standby"]) .active-controls {
 
 #mic-btn[data-listening="true"] {
   background: var(--sky-soft);
-  color: var(--sky);
+  color: var(--sky-bright);
 }
 
 .ctrl-btn.stop {
@@ -495,21 +678,34 @@ body:not([data-view="standby"]) .active-controls {
   stroke: none;
 }
 
+@keyframes wake-sweep-run {
+  0% { opacity: 0.9; transform: translateX(-110%); }
+  100% { opacity: 0; transform: translateX(115%); }
+}
+
+@keyframes text-settle {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @keyframes vp-ring-out {
   0% { transform: scale(0.4); opacity: 0.92; }
   100% { transform: scale(2.15); opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .island, .collapse-wrap, .active-controls, .reticle { transition: opacity 120ms linear; }
-  .vp-ring { animation: none; }
+  .island, .collapse-wrap, .active-controls, .reticle, .rim-spotlight, .standby-hint {
+    transition: opacity 120ms linear !important;
+  }
+  .vp-ring, .wake-sweep.fire, .reply-text.fresh { animation: none !important; }
 }
 
 @media (forced-colors: active) {
   .island {
     background: Canvas;
     color: CanvasText;
-    border-color: CanvasText;
+    border: 1px solid CanvasText;
     box-shadow: none;
   }
+  .rim-spotlight, .island::after { display: none; }
 }

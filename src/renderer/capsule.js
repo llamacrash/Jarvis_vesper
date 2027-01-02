@@ -1,9 +1,10 @@
 const island = document.querySelector('#island')
+const wakeSweep = document.querySelector('#wake-sweep')
 const orbTrigger = document.querySelector('#orb-trigger')
 const orbCanvas = document.querySelector('#orb-canvas')
-const standbyLabel = document.querySelector('#standby-label')
+const standbyCluster = document.querySelector('#standby-cluster')
+const standbyHint = document.querySelector('#standby-hint')
 const viewportWrap = document.querySelector('#viewport-wrap')
-const viewportEl = document.querySelector('#viewport')
 const liveImg = document.querySelector('#live-img')
 const reticleEl = document.querySelector('#reticle')
 const reticleTagEl = document.querySelector('#reticle-tag')
@@ -11,6 +12,7 @@ const rippleLayerEl = document.querySelector('#ripple-layer')
 const captionWrap = document.querySelector('#caption-wrap')
 const captionArea = document.querySelector('#caption-area')
 const statusText = document.querySelector('#status-text')
+const stepTimerEl = document.querySelector('#step-timer')
 const replyText = document.querySelector('#reply-text')
 const approvalWrap = document.querySelector('#approval-wrap')
 const approvalReason = document.querySelector('#approval-reason')
@@ -38,79 +40,114 @@ let processorNode = null
 let voiceEnergy = 0
 let smoothedEnergy = 0
 let lastCursorSeq = -1
+let lastReplyLine = ''
 let dragActive = false
 let dragMoved = false
 let dragStartScreenX = 0
 let dragStartScreenY = 0
 let lastPassthrough = null
+let pointerNormX = 0
+let pointerNormY = 0
+let gazeX = 0
+let gazeY = 0
+let runStartedAt = 0
+let runTimerId = null
+let rafId = null
 
-// --- 1. Living 60fps OpenAI-Skydive Fluid Crystal Orb (Canvas) ---
+// --- 1. Retina High-DPI Optical Sapphire Fluid Orb (60fps Canvas with Gaze Parallax & Orbital Comet) ---
 const ctx = orbCanvas?.getContext('2d')
 let orbTime = 0
 
+function syncOrbDpr() {
+  if (!orbCanvas) return
+  const dpr = Math.max(2, Math.min(3, window.devicePixelRatio || 2))
+  const target = Math.round(28 * dpr)
+  if (orbCanvas.width !== target || orbCanvas.height !== target) {
+    orbCanvas.width = target
+    orbCanvas.height = target
+  }
+}
+syncOrbDpr()
+window.addEventListener('resize', syncOrbDpr)
+
 function renderFluidOrb() {
-  if (!ctx) return
-  const speed = currentPhase === 'thinking' || currentPhase === 'observing' ? 0.055
-    : currentPhase === 'click' || currentPhase === 'type' ? 0.048
-      : currentAudioMode === 'asr' ? 0.032 + smoothedEnergy * 0.08
-        : 0.015
+  rafId = null
+  if (!ctx || document.hidden) return
+
+  const isBusy = currentPhase === 'thinking' || currentPhase === 'observing'
+  const speed = isBusy ? 0.062
+    : currentPhase === 'click' || currentPhase === 'type' ? 0.052
+      : currentAudioMode === 'asr' ? 0.03 + smoothedEnergy * 0.09
+        : 0.014
+
   if (!prefersReducedMotion) orbTime += speed
-  smoothedEnergy += (voiceEnergy - smoothedEnergy) * 0.22
-  voiceEnergy *= 0.88
+  smoothedEnergy += (voiceEnergy - smoothedEnergy) * 0.24
+  voiceEnergy *= 0.87
+
+  // Smooth magnetic gaze follow toward cursor on capsule
+  gazeX += (pointerNormX - gazeX) * 0.14
+  gazeY += (pointerNormY - gazeY) * 0.14
 
   const w = orbCanvas.width
   const h = orbCanvas.height
   const cx = w / 2
   const cy = h / 2
-  const r = w * 0.44
+  const r = w * 0.45
 
   ctx.clearRect(0, 0, w, h)
   ctx.save()
+
+  // Clip crisp anti-aliased sphere
   ctx.beginPath()
   ctx.arc(cx, cy, r, 0, Math.PI * 2)
   ctx.clip()
 
-  // Deep sky-to-cloud liquid gradient (signature Skydive / ChatGPT Voice palette)
-  const baseGrad = ctx.createRadialGradient(cx - r * 0.28, cy - r * 0.34, r * 0.1, cx, cy, r * 1.15)
+  // Deep optical lens cavity base
+  const gx = cx + gazeX * r * 0.18
+  const gy = cy + gazeY * r * 0.18
+  const baseGrad = ctx.createRadialGradient(gx - r * 0.25, gy - r * 0.28, r * 0.06, cx, cy, r * 1.08)
   if (currentPhase === 'error') {
-    baseGrad.addColorStop(0, '#ffd4d4')
-    baseGrad.addColorStop(0.5, '#ef4444')
-    baseGrad.addColorStop(1, '#7f1d1d')
+    baseGrad.addColorStop(0, '#ffe2e2')
+    baseGrad.addColorStop(0.42, '#ef4444')
+    baseGrad.addColorStop(0.85, '#7f1d1d')
+    baseGrad.addColorStop(1, '#26080a')
   } else if (currentPhase === 'type') {
-    baseGrad.addColorStop(0, '#fff7d6')
-    baseGrad.addColorStop(0.52, '#f59e0b')
-    baseGrad.addColorStop(1, '#451a03')
-  } else if (currentView === 'standby') {
-    baseGrad.addColorStop(0, '#f0f8ff')
-    baseGrad.addColorStop(0.45, '#7dd3fc')
-    baseGrad.addColorStop(0.85, '#1e60a8')
-    baseGrad.addColorStop(1, '#0c2340')
+    baseGrad.addColorStop(0, '#fff5cc')
+    baseGrad.addColorStop(0.42, '#f59e0b')
+    baseGrad.addColorStop(0.85, '#78350f')
+    baseGrad.addColorStop(1, '#1e0e04')
   } else {
-    baseGrad.addColorStop(0, '#ffffff')
-    baseGrad.addColorStop(0.42, '#60c8ff')
-    baseGrad.addColorStop(0.82, '#1d72d8')
-    baseGrad.addColorStop(1, '#0b254a')
+    baseGrad.addColorStop(0, '#eaf7ff')
+    baseGrad.addColorStop(0.32, '#5cc8ff')
+    baseGrad.addColorStop(0.72, '#1554b8')
+    baseGrad.addColorStop(1, '#071429')
   }
   ctx.fillStyle = baseGrad
   ctx.fillRect(0, 0, w, h)
 
-  // Moving organic cloud ribbons inside sphere
-  const amp = 1 + smoothedEnergy * 0.9
+  // Swirling internal aurora liquid ribbons
+  const amp = 1 + smoothedEnergy * 0.95
   for (let i = 0; i < 3; i += 1) {
-    const angle = orbTime * (1.05 + i * 0.35) + i * 2.1
-    const ox = cx + Math.cos(angle) * r * 0.38 * amp
-    const oy = cy + Math.sin(angle * 1.2) * r * 0.34 * amp
-    const blobR = r * (0.62 + 0.12 * Math.sin(orbTime + i))
-    const blob = ctx.createRadialGradient(ox, oy, 1, ox, oy, blobR)
-    if (i === 0) {
-      blob.addColorStop(0, 'rgba(255, 255, 255, 0.82)')
-      blob.addColorStop(0.55, 'rgba(186, 234, 255, 0.35)')
-      blob.addColorStop(1, 'rgba(186, 234, 255, 0)')
+    const a = orbTime * (1.0 + i * 0.38) + i * 2.15
+    const ox = gx + Math.cos(a) * r * 0.34 * amp
+    const oy = gy + Math.sin(a * 1.25) * r * 0.30 * amp
+    const blobR = r * (0.56 + 0.12 * Math.sin(orbTime * 1.1 + i) + smoothedEnergy * 0.16)
+    const blob = ctx.createRadialGradient(ox, oy, 0, ox, oy, blobR)
+    if (currentPhase === 'error') {
+      blob.addColorStop(0, 'rgba(255, 224, 224, 0.78)')
+      blob.addColorStop(1, 'rgba(239, 68, 68, 0)')
+    } else if (currentPhase === 'type') {
+      blob.addColorStop(0, 'rgba(255, 248, 210, 0.80)')
+      blob.addColorStop(1, 'rgba(245, 158, 11, 0)')
+    } else if (i === 0) {
+      blob.addColorStop(0, 'rgba(255, 255, 255, 0.88)')
+      blob.addColorStop(0.45, 'rgba(176, 232, 255, 0.36)')
+      blob.addColorStop(1, 'rgba(176, 232, 255, 0)')
     } else if (i === 1) {
-      blob.addColorStop(0, 'rgba(125, 211, 252, 0.72)')
-      blob.addColorStop(1, 'rgba(37, 99, 235, 0)')
+      blob.addColorStop(0, 'rgba(104, 208, 255, 0.78)')
+      blob.addColorStop(1, 'rgba(21, 84, 184, 0)')
     } else {
-      blob.addColorStop(0, 'rgba(255, 255, 255, 0.55)')
+      blob.addColorStop(0, 'rgba(225, 246, 255, 0.56)')
       blob.addColorStop(1, 'rgba(14, 165, 233, 0)')
     }
     ctx.fillStyle = blob
@@ -119,37 +156,95 @@ function renderFluidOrb() {
     ctx.fill()
   }
 
-  // Crisp top specular highlight
-  const spec = ctx.createRadialGradient(cx - r * 0.32, cy - r * 0.36, 0.5, cx - r * 0.25, cy - r * 0.30, r * 0.58)
-  spec.addColorStop(0, 'rgba(255, 255, 255, 0.72)')
+  // Acoustic core pulse ring when listening
+  if (currentAudioMode === 'asr' && smoothedEnergy > 0.05) {
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.22 + smoothedEnergy * 0.45).toFixed(2)})`
+    ctx.lineWidth = Math.max(1.2, w * 0.022)
+    ctx.beginPath()
+    ctx.arc(cx, cy, r * (0.42 + smoothedEnergy * 0.42), 0, Math.PI * 2)
+    ctx.stroke()
+  }
+
+  // Smooth orbital comet arc when thinking / observing
+  if (isBusy) {
+    const startA = orbTime * 2.2
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)'
+    ctx.lineCap = 'round'
+    ctx.lineWidth = Math.max(1.6, w * 0.032)
+    ctx.beginPath()
+    ctx.arc(cx, cy, r * 0.76, startA, startA + Math.PI * 0.62)
+    ctx.stroke()
+  }
+
+  // Sharp glass crescent specular highlight (top-left, shifts gently with gaze)
+  const spec = ctx.createRadialGradient(
+    gx - r * 0.30, gy - r * 0.34, r * 0.02,
+    gx - r * 0.24, gy - r * 0.28, r * 0.48,
+  )
+  spec.addColorStop(0, 'rgba(255, 255, 255, 0.84)')
+  spec.addColorStop(0.45, 'rgba(255, 255, 255, 0.16)')
   spec.addColorStop(1, 'rgba(255, 255, 255, 0)')
   ctx.fillStyle = spec
   ctx.fillRect(0, 0, w, h)
+
+  // Bottom rim caustic bounce light
+  const rimGrad = ctx.createRadialGradient(cx + r * 0.15, cy + r * 0.55, r * 0.05, cx, cy, r)
+  rimGrad.addColorStop(0, 'rgba(156, 224, 255, 0.42)')
+  rimGrad.addColorStop(1, 'rgba(156, 224, 255, 0)')
+  ctx.fillStyle = rimGrad
+  ctx.fillRect(0, 0, w, h)
+
   ctx.restore()
 
-  // Update reactive 4-bar audio equalizer while ASR listening
+  // Razor-thin optical glass edge ring
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)'
+  ctx.lineWidth = Math.max(1, w * 0.016)
+  ctx.beginPath()
+  ctx.arc(cx, cy, r - ctx.lineWidth * 0.5, 0, Math.PI * 2)
+  ctx.stroke()
+
+  // Mirrored 7-bar acoustic spectrum while ASR is live
   if (eqBars && eqBars.dataset.active === 'true') {
+    const weights = [0.42, 0.72, 0.94, 1.0, 0.94, 0.72, 0.42]
     for (let i = 0; i < eqSpans.length; i += 1) {
-      const wave = 0.5 + 0.5 * Math.sin(orbTime * 3.4 + i * 1.45)
-      const level = Math.max(0.18, Math.min(1, smoothedEnergy * 2.8 * (0.65 + wave * 0.55) + 0.14 * wave))
-      eqSpans[i].style.height = `${Math.round(3 + level * 12)}px`
+      const wave = 0.5 + 0.5 * Math.sin(orbTime * 3.8 + i * 1.15)
+      const level = Math.max(0.14, Math.min(1, (smoothedEnergy * 2.7 + 0.12) * weights[i] * (0.62 + wave * 0.52)))
+      eqSpans[i].style.height = `${Math.round(3 + level * 13)}px`
     }
   }
 
-  requestAnimationFrame(renderFluidOrb)
+  rafId = requestAnimationFrame(renderFluidOrb)
 }
 
-requestAnimationFrame(renderFluidOrb)
+function startOrbLoop() {
+  if (!rafId && !document.hidden) rafId = requestAnimationFrame(renderFluidOrb)
+}
 
-// --- 2. Smart Click-Through Hit-Testing for Fixed Stage Window ---
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && rafId) {
+    cancelAnimationFrame(rafId)
+    rafId = null
+  } else {
+    startOrbLoop()
+  }
+})
+startOrbLoop()
+
+// --- 2. Smart Click-Through Hit-Testing + Pointer-Tracking Rim Spotlight ---
 function updatePassthrough(ignore) {
   if (lastPassthrough === ignore) return
   lastPassthrough = ignore
   window.vesper.setPassthrough(ignore)
 }
 
+let cachedRect = island.getBoundingClientRect()
+const resizeObserver = new ResizeObserver(() => {
+  cachedRect = island.getBoundingClientRect()
+})
+resizeObserver.observe(island)
+
 function pointInIsland(clientX, clientY) {
-  const rect = island.getBoundingClientRect()
+  const rect = cachedRect
   return (
     clientX >= rect.left - 4
     && clientX <= rect.right + 4
@@ -158,16 +253,31 @@ function pointInIsland(clientX, clientY) {
   )
 }
 
-window.addEventListener('mousemove', ev => {
+window.addEventListener('pointermove', ev => {
+  cachedRect = island.getBoundingClientRect()
+  const inside = pointInIsland(ev.clientX, ev.clientY)
   if (dragActive) {
     updatePassthrough(false)
-    return
+  } else {
+    updatePassthrough(!inside)
   }
-  updatePassthrough(!pointInIsland(ev.clientX, ev.clientY))
+  if (inside && cachedRect.width > 0 && cachedRect.height > 0) {
+    const px = ev.clientX - cachedRect.left
+    const py = ev.clientY - cachedRect.top
+    island.style.setProperty('--mx', `${px.toFixed(1)}px`)
+    island.style.setProperty('--my', `${py.toFixed(1)}px`)
+    pointerNormX = Math.max(-1, Math.min(1, (px / cachedRect.width - 0.5) * 2))
+    pointerNormY = Math.max(-1, Math.min(1, (py / cachedRect.height - 0.5) * 2))
+  } else {
+    pointerNormX = 0
+    pointerNormY = 0
+  }
 })
 
-island.addEventListener('mouseenter', () => updatePassthrough(false))
-island.addEventListener('mouseleave', () => {
+island.addEventListener('pointerenter', () => updatePassthrough(false))
+island.addEventListener('pointerleave', () => {
+  pointerNormX = 0
+  pointerNormY = 0
   if (!dragActive) updatePassthrough(true)
 })
 
@@ -245,7 +355,43 @@ function stopMic() {
   }
 }
 
-// --- 4. Smooth State Rendering ---
+// --- 4. Live Step Elapsed Telemetry Timer ---
+function setRunTimer(running) {
+  if (running) {
+    if (!runStartedAt) runStartedAt = performance.now()
+    stepTimerEl.hidden = false
+    if (!runTimerId) {
+      const tick = () => {
+        const elapsed = ((performance.now() - runStartedAt) / 1000).toFixed(1)
+        stepTimerEl.textContent = `${elapsed}s`
+      }
+      tick()
+      runTimerId = setInterval(tick, 100)
+    }
+  } else {
+    if (runTimerId) {
+      clearInterval(runTimerId)
+      runTimerId = null
+    }
+    if (runStartedAt) {
+      const elapsed = ((performance.now() - runStartedAt) / 1000).toFixed(1)
+      stepTimerEl.textContent = `${elapsed}s`
+      runStartedAt = 0
+    } else {
+      stepTimerEl.hidden = true
+      stepTimerEl.textContent = ''
+    }
+  }
+}
+
+function triggerWakeSweep() {
+  if (!wakeSweep || prefersReducedMotion) return
+  wakeSweep.classList.remove('fire')
+  void wakeSweep.offsetWidth
+  wakeSweep.classList.add('fire')
+}
+
+// --- 5. Smooth State Rendering ---
 function updateReticle(cursor) {
   if (!reticleEl || !viewportWrap.classList.contains('open') || !cursor || typeof cursor.nx !== 'number') {
     reticleEl?.classList.remove('visible')
@@ -273,20 +419,31 @@ function updateReticle(cursor) {
 }
 
 function applyState(state) {
+  const prevView = currentView
   currentView = state.view || 'standby'
   currentPhase = state.phase || 'idle'
   document.body.dataset.view = currentView
   document.body.dataset.phase = currentPhase
+
+  if (state.wakeShortcut && standbyHint) {
+    standbyHint.textContent = state.wakeShortcut
+  }
+
+  if (prevView === 'standby' && currentView !== 'standby') {
+    triggerWakeSweep()
+  }
 
   if (currentView === 'standby') {
     viewportWrap.classList.remove('open')
     captionWrap.classList.remove('open')
     approvalWrap.classList.remove('open')
     pendingApprovalId = null
+    lastReplyLine = ''
+    setRunTimer(false)
+    stepTimerEl.hidden = true
     return
   }
 
-  // Smooth spring live viewport
   const showViewport = currentView === 'live' && Boolean(state.liveFrame)
   viewportWrap.classList.toggle('open', showViewport)
   if (showViewport) {
@@ -297,12 +454,34 @@ function applyState(state) {
     updateReticle(null)
   }
 
-  // Smooth spring caption/subtitle area
-  const hasCaption = Boolean(state.status || state.assistantLine)
-  captionWrap.classList.toggle('open', hasCaption)
-  statusText.textContent = state.status || ''
-  replyText.textContent = state.assistantLine || ''
-  if (hasCaption) captionArea.scrollTop = captionArea.scrollHeight
+  // Keep pure listening/ready state ultra-sleek (single 46px row!); expand caption ONLY for active work, errors, or real replies
+  const statusStr = String(state.status || '')
+  const replyStr = String(state.assistantLine || '')
+  const isIdlePrompt = !replyStr && !state.running && (currentPhase === 'listening' || currentPhase === 'idle')
+  const showCaption = Boolean(replyStr || state.running || currentPhase === 'error' || (statusStr && !isIdlePrompt))
+
+  captionWrap.classList.toggle('open', showCaption)
+  statusText.textContent = statusStr
+  setRunTimer(Boolean(state.running))
+  if (!state.running && !replyStr) stepTimerEl.hidden = true
+
+  if (replyStr !== lastReplyLine) {
+    lastReplyLine = replyStr
+    replyText.textContent = replyStr
+    if (replyStr && !prefersReducedMotion) {
+      replyText.classList.remove('fresh')
+      void replyText.offsetWidth
+      replyText.classList.add('fresh')
+    }
+  }
+  if (showCaption) captionArea.scrollTop = captionArea.scrollHeight
+
+  // Dynamic sleek placeholder when single-row listening
+  if (currentPhase === 'listening' && state.asrActive) {
+    cmdInput.placeholder = '正在聆听，或直接输入指令…'
+  } else {
+    cmdInput.placeholder = '说句话，或直接输入指令…'
+  }
 
   if (state.liveTranscript && document.activeElement !== cmdInput) {
     cmdInput.value = state.liveTranscript
@@ -369,13 +548,17 @@ island.addEventListener('pointermove', ev => {
   if (!dragActive) return
   const dx = ev.screenX - dragStartScreenX
   const dy = ev.screenY - dragStartScreenY
-  if (Math.hypot(dx, dy) > 4) dragMoved = true
+  if (Math.hypot(dx, dy) > 4) {
+    dragMoved = true
+    island.classList.add('dragging')
+  }
   if (dragMoved) window.vesper.dragMove(dx, dy)
 })
 
 island.addEventListener('pointerup', ev => {
   if (!dragActive) return
   dragActive = false
+  island.classList.remove('dragging')
   island.releasePointerCapture?.(ev.pointerId)
   window.vesper.dragEnd()
   if (!dragMoved && currentView === 'standby') {
@@ -389,7 +572,7 @@ orbTrigger?.addEventListener('click', () => {
   else window.vesper.toggleMic()
 })
 
-standbyLabel?.addEventListener('click', () => {
+standbyCluster?.addEventListener('click', () => {
   if (!dragMoved && currentView === 'standby') window.vesper.wake()
 })
 
@@ -398,6 +581,7 @@ barForm?.addEventListener('submit', ev => {
   const text = cmdInput.value.trim()
   if (!text) return
   cmdInput.value = ''
+  triggerWakeSweep()
   void window.vesper.submitText(text)
 })
 

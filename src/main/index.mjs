@@ -69,9 +69,9 @@ let lastCapsuleState = {
 }
 const pendingApprovals = new Map()
 
-const STAGE_WIDTH = 480
-const STAGE_HEIGHT = 400
-const STAGE_BOTTOM_PAD = 36
+const STAGE_WIDTH = 520
+const STAGE_HEIGHT = 440
+const STAGE_BOTTOM_PAD = 56
 
 // --- Anchor Persistence (fixed stage window: ZERO setBounds flicker, ZERO shadow clipping!) ---
 function loadAnchor() {
@@ -99,8 +99,8 @@ function saveAnchor(anchor) {
 function stageBoundsForAnchor(anchor) {
   const display = screen.getDisplayNearestPoint({ x: anchor.centerX, y: anchor.bottomY })
   const wa = display.workArea
-  const x = Math.max(wa.x - 36, Math.min(wa.x + wa.width - STAGE_WIDTH + 36, Math.round(anchor.centerX - STAGE_WIDTH / 2)))
-  const y = Math.max(wa.y - 24, Math.min(wa.y + wa.height - STAGE_HEIGHT + STAGE_BOTTOM_PAD, Math.round(anchor.bottomY - STAGE_HEIGHT + STAGE_BOTTOM_PAD)))
+  const x = Math.max(wa.x - 56, Math.min(wa.x + wa.width - STAGE_WIDTH + 56, Math.round(anchor.centerX - STAGE_WIDTH / 2)))
+  const y = Math.max(wa.y - 40, Math.min(wa.y + wa.height - STAGE_HEIGHT + STAGE_BOTTOM_PAD, Math.round(anchor.bottomY - STAGE_HEIGHT + STAGE_BOTTOM_PAD)))
   return { x, y, width: STAGE_WIDTH, height: STAGE_HEIGHT }
 }
 
@@ -120,6 +120,8 @@ function pushState(patch = {}) {
     ...lastCapsuleState,
     ...patch,
     view: currentView,
+    model: config.brainModel,
+    wakeShortcut: config.wakeShortcut,
     asrActive: Boolean(asrClient?.active || asrClient?.connectPromise),
     wakeReady: wakeEngine.ready && config.wakeWordEnabled,
   }

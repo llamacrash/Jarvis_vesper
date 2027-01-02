@@ -11,6 +11,9 @@
 <body data-view="standby" data-phase="idle">
   <div class="stage">
     <main id="island" class="island" aria-label="Vesper 桌面助手">
+      <!-- Interactive pointer-tracking chamfer rim spotlight & wake shimmer -->
+      <div class="rim-spotlight" aria-hidden="true"></div>
+      <div id="wake-sweep" class="wake-sweep" aria-hidden="true"></div>
       <div class="sheen-bar" aria-hidden="true"></div>
 
       <!-- 1. Smoothly collapsible 16:10 live desktop video-stream viewport -->
@@ -18,6 +21,7 @@
         <div class="collapse-inner">
           <section id="viewport" class="viewport" aria-label="实时操作画面">
             <img id="live-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="">
+            <div class="vf-corners" aria-hidden="true"></div>
             <div class="live-chip">
               <span class="live-dot" aria-hidden="true"></span>
               <span>LIVE</span>
@@ -31,11 +35,14 @@
         </div>
       </div>
 
-      <!-- 2. Smoothly collapsible live status & verified reply subtitle -->
+      <!-- 2. Smoothly collapsible live status & verified reply subtitle (only expands when needed!) -->
       <div id="caption-wrap" class="collapse-wrap">
         <div class="collapse-inner">
           <section id="caption-area" class="caption-area" aria-live="polite">
-            <div id="status-text" class="status-text"></div>
+            <div class="status-row">
+              <div id="status-text" class="status-text"></div>
+              <span id="step-timer" class="step-timer" hidden></span>
+            </div>
             <div id="reply-text" class="reply-text"></div>
           </section>
         </div>
@@ -54,17 +61,20 @@
         </div>
       </div>
 
-      <!-- 4. Unified continuous morph bar: standby pill <-> voice+text command bar -->
+      <!-- 4. Unified continuous morph bar: sleek standby pill <-> compact voice+text command bar -->
       <form id="bar" class="bar">
         <button id="orb-trigger" class="orb-trigger" type="button" title="唤醒 / 切换语音 (Alt+Space)" aria-label="唤醒或切换语音">
           <canvas id="orb-canvas" width="56" height="56" aria-hidden="true"></canvas>
         </button>
 
-        <span id="standby-label" class="standby-label">Vesper</span>
+        <div id="standby-cluster" class="standby-cluster">
+          <span id="standby-label" class="standby-label">Vesper</span>
+          <span id="standby-hint" class="standby-hint" aria-hidden="true">Alt+Space</span>
+        </div>
 
         <div id="active-controls" class="active-controls">
-          <div id="eq-bars" class="eq-bars" aria-hidden="true">
-            <span></span><span></span><span></span><span></span>
+          <div id="eq-bars" class="eq-bars" data-active="false" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
           </div>
 
           <input
