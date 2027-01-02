@@ -46,7 +46,7 @@ export function matchPureChat(rawText) {
     /^(?:你好|您好|嗨|哈喽|hello|hi|hey|早安|早上好|中午好|下午好|晚上好|晚安|在吗|在不在|vesper|维斯珀)+[呀啊呢哦嘛啦]*$/u,
     /^(?:请问)?(?:你|您)(?:是谁|叫什么|叫什么名字|是什么|是干嘛的|能干嘛|能做什么|会做什么|来自哪里|是谁做的)[呀啊呢哦嘛啦]*$/u,
     /^(?:whoareyou|whatsyourname|whatareyou|introduceyourself)$/u,
-    /^(?:谢谢|感谢|多谢|辛苦了|好的谢谢|没啥|没事|算了|哈哈+|呵呵+|嗯+|哦+|ok|okay|thanks|thankyou)[呀啊呢哦嘛啦]*$/u,
+    /^(?:谢谢|感谢|多谢|辛苦了|好的谢谢|没啥|没事|算了|退出|不用了|先这样|没事了|哈哈+|呵呵+|嗯+|哦+|ok|okay|thanks|thankyou)[呀啊呢哦嘛啦吧]*$/u,
   ].some(re => re.test(compact))
 }
 
@@ -174,8 +174,9 @@ export class VesperSemanticRouter {
               '6. "open_url"：打开特定网站或直接去某指定站内搜索（例如去 B 站搜数据结构 -> https://search.bilibili.com/all?keyword=数据结构，附 url 与 label）。',
               '7. "gui_skydive"：需要在屏幕上真正看图并点击/打字/操作桌面软件或当前已打开的浏览器界面、框选标注屏幕、或看当前屏幕内容回答用户视觉问题。',
               '核心决策铁律：',
-              '- 纯聊天/问身份/常识问题，必须选 "chat"！绝不要误触桌面操作！',
-              '- 用户说“打开某网站/在当前页面搜索/点某个按钮/看看我屏幕上是什么”，绝对不要选 browser_research，优先选 gui_skydive 或精准站内 open_url！',
+              '- 纯聊天/问身份/常识问题，才选 "chat"！若用户是在追问操作结果、催促或确认上一步（如“页面怎么没跳转”“不然呢”“我不是说了吗”“怎么没动”“继续”），绝对不能选 chat，必须选 "gui_skydive"！',
+              '- 用户说“打开浏览器搜索XX / 打开某网站 / 在当前页面搜索 / 点某个按钮 / 看看我屏幕上是什么”，绝对不要选 browser_research，优先选 gui_skydive 或精准站内 open_url！',
+              '- 选 os_tool 时，focus_window 必须提供非空 args.query，clipboard_write 必须提供非空 args.text；若用户只说“退出/算了”绝不要选 focus_window！',
               '- 凡是本地文件整理/表格处理，优先选 os_code；凡是系统窗口/音量/剪贴板/内存查询，优先选 os_tool。',
               '只输出合法 JSON 对象，例如：{"track":"chat"} 或 {"track":"gui_skydive"}',
             ].join('\n'),
@@ -189,8 +190,17 @@ export class VesperSemanticRouter {
 
       const track = String(json?.track || '').trim()
       if (!VALID_TRACKS.has(track)) return { track: 'gui_skydive', source: 'invalid_track_fallback' }
-      if (track === 'os_tool' && !VALID_OS_TOOLS.has(String(json?.tool || ''))) {
-        return { track: 'os_code', goal: text, source: 'router_coerce', elapsedMs }
+      if (track === 'os_tool') {
+        const toolName = String(json?.tool || '')
+        if (!VALID_OS_TOOLS.has(toolName)) {
+          return { track: 'os_code', goal: text, source: 'router_coerce', elapsedMs }
+        }
+        if (toolName === 'focus_window' && !String(json?.args?.query || '').trim()) {
+          return { track: 'gui_skydive', source: 'missing_focus_query_fallback', elapsedMs }
+        }
+        if (toolName === 'clipboard_write' && !String(json?.args?.text || '').trim()) {
+          return { track: 'gui_skydive', source: 'missing_clipboard_text_fallback', elapsedMs }
+        }
       }
       this.logger?.info('vesper.semantic_route', { track, elapsedMs })
       return { ...json, track, source: 'llm_router', elapsedMs }

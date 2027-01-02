@@ -73,11 +73,11 @@ function matchVesperFastPath(rawText) {
     return null
   }
 
-  // 1. Direct site + search combo (e.g. "打开B站搜罗翔" / "在知乎查Playwright") -> <80ms direct to results!
+  // 1. Direct site or browser + search combo (e.g. "打开B站搜罗翔" / "打开浏览器搜索Cursor") -> <80ms direct to results!
   // Negative lookahead prevents "搜索栏"/"搜索框" from ever being parsed as keyword "栏"/"框".
   const searchAfterMatch = /(?:搜一下|搜一搜|搜索|查询|查一下|查一查|找一下|搜)(?!框|栏|页|结果|记录|历史|按钮|图标)(.+)/iu.exec(text)
   if (searchAfterMatch) {
-    const query = searchAfterMatch[1].replace(/^[：:，,\s]+|[。！!？?\s]+$/gu, '').trim()
+    const query = searchAfterMatch[1].replace(/^[：:，,\s]+|[。！!？?.!\s]+$/gu, '').trim()
     if (query.length >= 1) {
       for (const [pattern, label, _homeUrl, buildSearch] of FAST_SITES) {
         if (pattern.test(text) && typeof buildSearch === 'function') {
@@ -87,6 +87,15 @@ function matchVesperFastPath(rawText) {
             siteLabel: label,
             url: buildSearch(query),
           }
+        }
+      }
+      // Generic "打开浏览器搜索 Cursor" / "用 Chrome 搜 XXX" / "帮我搜索 XXX" -> open real browser directly to Bing search!
+      if (/(?:浏览器|chrome|edge|网页|网上|帮我)/iu.test(text)) {
+        return {
+          kind: 'open_url',
+          label: `浏览器搜索「${query}」`,
+          siteLabel: '浏览器',
+          url: `https://cn.bing.com/search?q=${encodeURIComponent(query)}&ensearch=0`,
         }
       }
     }
@@ -106,12 +115,14 @@ function matchVesperFastPath(rawText) {
     }
   }
 
-  // 3. Direct URL or well-known website launch (unanchored so "Vesper打开B站" / "打开浏览器去B站" all match!)
+  // 3. Direct URL or pure app/website launch.
+  // CRITICAL: NEVER hijack compound multi-step instructions ("打开微信给张三发消息" / "打开记事本写...") into bare open_app!
   const urlMatch = /(https?:\/\/[^\s，。！？]+)/iu.exec(text)
   if (urlMatch && /打开|访问|跳转|进入|看/iu.test(text)) {
     return { kind: 'open_url', label: urlMatch[1], url: urlMatch[1] }
   }
-  if (/(?:打开|启动|进入|上一下|去|进|看下|看看)/iu.test(text) && text.length <= 42) {
+  const hasSecondaryAction = /(?:搜索|搜一下|搜一搜|查询|查一下|输入|打字|点击|点一下|双击|播放|下载|发送|发给|发消息|写一段|写个|整理|删除|保存|登录|翻译|总结|对比|买|下单)/iu.test(text)
+  if (!hasSecondaryAction && /(?:打开|启动|进入|上一下|去|进|看下|看看)/iu.test(text) && text.length <= 42) {
     for (const [pattern, label, url] of FAST_SITES) {
       if (pattern.test(text)) return { kind: 'open_url', label, siteLabel: label, isHomepage: true, url }
     }
@@ -179,7 +190,12 @@ export function createSkydiveInteractionFactory({
   }
 }
 
-const withoutPunctuation = text => text.replace(/[。！？，,.!?\s]+$/u, '')
+const withoutPunctuation = text => String(text || '').trim().replace(/[。！？，,.!?;；:：\s]+$/gu, '').toLowerCase()
+
+function fastIntentKey(intent) {
+  if (!intent) return ''
+  return `${intent.kind}:${intent.url || intent.app || intent.topic || intent.tool || ''}`
+}
 
 // Select only user-facing facts. Never forward plans, actions, screenshots
 // or raw failure messages from the host or model provider.
@@ -210,6 +226,8 @@ export class SkydiveInteraction {
   lastUpdate = null
   lastSpoken = null
   companionTimer = null
+  delegatedTurns = new Set()
+  droppedChatTurn = null
   generation = 0
   constructor({ ownerId, sessionId, conversations, createModel, createHost, retire, logger,
     vesperBrain = null,
@@ -410,6 +428,28 @@ export class SkydiveInteraction {
     }
   }
 
+  /**
+   * Called by RealtimeSessionRuntime whenever the voice frontend invokes the silent
+   * `delegated` tool (meaning the voice frontend intentionally stayed silent and expects
+   * Skydive to handle this turn). Guarantees ZERO silent black holes: if the semantic router
+   * previously ignored this turn as "chat", rescue it immediately into Skydive!
+   */
+  onDelegatedTurn(turnId) {
+    if (!turnId || !this.active) return
+    this.delegatedTurns.add(turnId)
+    if (this.delegatedTurns.size > 24) {
+      const oldest = this.delegatedTurns.values().next().value
+      if (oldest) this.delegatedTurns.delete(oldest)
+    }
+    const dropped = this.droppedChatTurn
+    if (dropped && dropped.turnId === turnId && this.turn === dropped.turn) {
+      this.droppedChatTurn = null
+      dropped.turn.sent = dropped.text
+      this.logger.info('computer_use.delegated_rescue', { turnId })
+      this.#submitToSkydive(dropped.text, turnId)
+    }
+  }
+
   dispatch(turn, text) {
     if (!this.active || !this.canSubmit(turn.voice)) return
     const { turnId } = turn
@@ -465,20 +505,30 @@ export class SkydiveInteraction {
       return
     }
     const revision = Boolean(turn.sent)
+    const delegatedByVoice = this.delegatedTurns.has(turnId)
     const pendingFollowUp = !revision && this.vesperBrain?.contextMemory?.resolveFollowUp?.(text)
-    if (!pendingFollowUp && !this.agent?.running && this.vesperBrain?.isPureChat?.(text)) {
+    if (!delegatedByVoice && !pendingFollowUp && !this.agent?.running && this.vesperBrain?.isPureChat?.(text)) {
+      this.droppedChatTurn = { turnId, text, turn }
       this.logger.info('computer_use.pure_chat_ignored', { turnId })
       return
     }
+    const fastIntent = !revision && this.vesperBrain ? matchVesperFastPath(text) : (revision && turn.fastPathKey ? matchVesperFastPath(text) : null)
+    // If an identical fast-path is already running for this turn, don't invalidate turn.sent on minor ASR final edits!
+    if (revision && turn.fastPathKey && fastIntent && fastIntentKey(fastIntent) === turn.fastPathKey) {
+      this.logger.info('computer_use.fast_path_revision_kept', { turnId, kind: fastIntent.kind })
+      return
+    }
+    this.droppedChatTurn = null
     turn.sent = text
     if (!revision && this.vesperBrain) {
       if (pendingFollowUp) {
+        turn.fastPathKey = fastIntentKey(pendingFollowUp)
         this.logger.info('computer_use.memory_followup', { turnId, kind: pendingFollowUp.kind })
         this.#runFastPath(pendingFollowUp, turnId)
         return
       }
-      const fastIntent = matchVesperFastPath(text)
       if (fastIntent) {
+        turn.fastPathKey = fastIntentKey(fastIntent)
         this.logger.info('computer_use.fast_path', { turnId, kind: fastIntent.kind })
         this.#runFastPath(fastIntent, turnId)
         return
@@ -491,6 +541,13 @@ export class SkydiveInteraction {
         }).then(decision => {
           if (!stillValid()) return
           if (decision?.track === 'chat') {
+            // If the voice frontend called `delegated` (stayed silent), NEVER drop into a silent black hole!
+            if (this.delegatedTurns.has(turnId)) {
+              this.logger.info('computer_use.delegated_overrides_chat', { turnId })
+              this.#submitToSkydive(text, turnId)
+              return
+            }
+            this.droppedChatTurn = { turnId, text, turn }
             this.logger.info('computer_use.router_chat_ignored', { turnId })
             return
           }

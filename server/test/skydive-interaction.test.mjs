@@ -341,3 +341,85 @@ test('input permission failure crosses the desktop bridge once without replay or
   assert.match(updates[0], /辅助功能/)
   assert.doesNotMatch(JSON.stringify([logs, updates]), /private host details/)
 })
+
+test('browser search combo opens real search URL instead of bare open_app and survives final punctuation revision', { timeout: 2000 }, async t => {
+  const port = new EventEmitter()
+  const executed = []
+  const speech = []
+  const settled = Promise.withResolvers()
+  port.postMessage = message => {
+    if (message.type !== 'pixel-request') return
+    executed.push(message.action)
+    queueMicrotask(() => port.emit('message', { data: { ...message, type: 'pixel-reply', value: { ok: true } } }))
+  }
+  const create = createSkydiveInteractionFactory({
+    port, enabled: true, env: {},
+    vesperBrain: {
+      isPureChat: () => false,
+      contextMemory: { recordAction() {}, resolveFollowUp: () => null },
+    },
+    createModel: () => async () => ({ op: 'done', text: 'fallback' }),
+  })
+  const interaction = create({
+    clientType: 'desktop', provider: audio, ownerId: 'desktop', sessionId: 's',
+    logger: { info() {}, warn() {} },
+    canSubmit: () => true, modeChanged() {}, async appendContext() {},
+    async requestSpeech(text, current) { speech.push({ text, valid: current() }); return { completed: true } },
+    onError() {}, onSettled: settled.resolve,
+  })
+  t.after(() => interaction.close('disconnect'))
+  const turnId = 'turn-search-cursor'
+  interaction.onSpeechStarted({ turnId })
+  interaction.onInput({ type: 'transcript.delta', role: 'user', content: '帮我打开浏览器搜索Cursor', turnId })
+  interaction.onSpeechStopped({ turnId })
+  interaction.onInput({ type: 'transcript.final', role: 'user', content: '帮我打开浏览器搜索Cursor。', turnId })
+  await settled.promise
+  assert.equal(executed.length, 1)
+  assert.equal(executed[0].op, 'open_url')
+  assert.match(executed[0].url, /bing\.com\/search\?q=Cursor/i)
+  assert.equal(speech.length, 1)
+  assert.equal(speech[0].valid, true)
+})
+
+test('delegated voice turn rescues a router chat drop so no silent black hole occurs', { timeout: 2000 }, async t => {
+  const port = new EventEmitter()
+  const speech = []
+  const settled = Promise.withResolvers()
+  port.postMessage = message => {
+    if (message.type !== 'pixel-request') return
+    const reply = message.action.op === 'frame'
+      ? { value: { width: 100, height: 100, data: 'fake' } }
+      : { value: { ok: true } }
+    queueMicrotask(() => port.emit('message', { data: { ...message, type: 'pixel-reply', ...reply } }))
+  }
+  const create = createSkydiveInteractionFactory({
+    port, enabled: true, env: {},
+    vesperBrain: {
+      isPureChat: () => false,
+      contextMemory: { recordAction() {}, resolveFollowUp: () => null, latestWindow: () => null },
+      async routeIntent() { return { track: 'chat', source: 'llm_router' } },
+    },
+    createModel: () => async ({ role, periodic }) => {
+      if (periodic) return { op: 'progress' }
+      return role === 'fast' ? { op: 'done', text: '已经帮你继续搜索了。' } : { op: 'report', outcome: 'completed', text: '已经帮你继续搜索了。' }
+    },
+  })
+  const interaction = create({
+    clientType: 'desktop', provider: audio, ownerId: 'desktop', sessionId: 's',
+    logger: { info() {}, warn() {} },
+    canSubmit: () => true, modeChanged() {}, async appendContext() {},
+    async requestSpeech(text, current) { speech.push({ text, valid: current() }); return { completed: true } },
+    onError() {}, onSettled: settled.resolve,
+  })
+  t.after(() => interaction.close('disconnect'))
+  const turnId = 'turn-buranne'
+  interaction.onSpeechStarted({ turnId })
+  interaction.onInput({ type: 'transcript.final', role: 'user', content: '不然呢。', turnId })
+  interaction.onSpeechStopped({ turnId })
+  await tick()
+  // Voice frontend calls silent `delegated` tool after router dropped it as chat -> MUST rescue!
+  interaction.onDelegatedTurn(turnId)
+  await settled.promise
+  assert.equal(speech.length, 1)
+  assert.match(speech[0].text, /已经帮你继续搜索了/)
+})

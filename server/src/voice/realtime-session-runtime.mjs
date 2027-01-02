@@ -878,6 +878,7 @@ export function createRealtimeSessionRuntime({
         responseContext.hasFunctionCall = true
         toolCalls.markTerminalToolResponse(id)
         connectionLogger.info('realtime.tool_call.received', callFields)
+        interaction.onDelegatedTurn?.(turnId)
         realtimeSession.frontend.sendFunctionOutput(callId, { silent: true }, { turnId }, { createResponse: false })
           .catch(error => connectionLogger.warn('realtime.tool_call.failed', { ...callFields, error }))
         return
