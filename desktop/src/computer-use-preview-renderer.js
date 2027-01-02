@@ -197,10 +197,25 @@ window.computerUsePreview.onFrame(next => {
   document.body.dataset.orbSkin = frame.skin || 'fluid'
   document.body.dataset.phase = frame.phase || 'idle'
   document.body.dataset.mode = frame.expanded ? 'expanded' : 'compact'
+  document.body.dataset.running = frame.running ? 'true' : 'false'
 
-  if (statusEl) {
-    statusEl.textContent = frame.label || 'Vesper 就绪'
-    statusEl.title = frame.label || ''
+  const userText = String(frame.userLine || '').trim()
+  const assistantText = String(frame.assistantLine || '').trim()
+  const showViewport = Boolean(frame.expanded)
+
+  // Compact translucent header line: show user line when talking, or live step when operating
+  if (userLineEl && statusEl) {
+    if (showViewport || !userText) {
+      userLineEl.hidden = true
+      statusEl.hidden = false
+      statusEl.textContent = frame.label || ''
+      statusEl.title = frame.label || ''
+    } else {
+      statusEl.hidden = true
+      userLineEl.hidden = false
+      userLineEl.textContent = `你 · ${userText}`
+      userLineEl.title = userText
+    }
   }
 
   if (telemetryEl) {
@@ -209,14 +224,14 @@ window.computerUsePreview.onFrame(next => {
     telemetryEl.textContent = t
   }
 
-  // Mute-Voice / Subtitle-Only toggle button
+  // Mute-Voice / Subtitle-Only hover icon button
   const muted = frame.subtitleOnly === true
   if (toggleVoiceBtn) {
     toggleVoiceBtn.dataset.active = muted ? 'true' : 'false'
     toggleVoiceBtn.setAttribute('aria-pressed', muted ? 'true' : 'false')
+    toggleVoiceBtn.title = muted ? '静音字幕中（点击切换语音播报）' : '语音播报中（点击切换静音字幕）'
     if (iconMuted) iconMuted.hidden = !muted
     if (iconSound) iconSound.hidden = muted
-    if (voiceModeLabel) voiceModeLabel.textContent = muted ? '静音字幕' : '语音播报'
   }
 
   if (stopAllBtn) {
@@ -229,7 +244,6 @@ window.computerUsePreview.onFrame(next => {
   }
 
   // Live 16:10 viewport visibility
-  const showViewport = Boolean(frame.expanded)
   if (viewportEl) viewportEl.hidden = !showViewport
   if (showViewport) {
     if (!frame.image) snapshotEl.src = BLANK_IMG
@@ -243,24 +257,9 @@ window.computerUsePreview.onFrame(next => {
     updateReticle(null)
   }
 
-  // Live streaming subtitles directly beneath the orb
-  const userText = String(frame.userLine || '').trim()
-  if (userLineEl) {
-    userLineEl.hidden = !userText
-    userLineEl.textContent = userText ? `你 · ${userText}` : ''
-  }
-
-  const assistantText = String(frame.assistantLine || '').trim()
+  // Live streaming subtitle line directly beneath the orb
   if (assistantLineEl) {
-    if (assistantText) {
-      assistantLineEl.classList.remove('muted')
-      assistantLineEl.textContent = assistantText
-    } else {
-      assistantLineEl.classList.add('muted')
-      assistantLineEl.textContent = muted
-        ? '静音字幕模式已开启 · 直接说话，这里实时显示回复与操作画面'
-        : '直接说话，这里实时显示字幕与操作进度'
-    }
+    assistantLineEl.textContent = assistantText || (showViewport ? '' : (frame.label || ''))
     if (subtitlePaneEl) subtitlePaneEl.scrollTop = subtitlePaneEl.scrollHeight
   }
 })

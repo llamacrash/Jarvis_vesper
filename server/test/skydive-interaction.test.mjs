@@ -519,3 +519,68 @@ test('final transcript revision while async router is in flight re-routes full S
   await settled.promise
   assert.deepEqual(seenInstructions, ['去我的系统托盘里面打开QQ。'])
 })
+
+test('angry complaint and in-app music search never hijack into Bing open_url, and partial stream + final fires only one clean search', { timeout: 2000 }, async t => {
+  const { VesperContextMemory, matchInstantOsTool } = await import('../../packages/vesper-engine/src/index.mjs')
+  const port = new EventEmitter()
+  const executed = []
+  const skydivePrompts = []
+  let resolveSettled
+  const nextSettled = () => new Promise(r => { resolveSettled = r })
+  port.postMessage = message => {
+    if (message.type !== 'pixel-request') return
+    executed.push(message.action)
+    const reply = message.action.op === 'frame'
+      ? { value: { width: 100, height: 100, data: 'fake' } }
+      : { value: { ok: true } }
+    queueMicrotask(() => port.emit('message', { data: { ...message, type: 'pixel-reply', ...reply } }))
+  }
+  const memory = new VesperContextMemory({ persist: false })
+  const create = createSkydiveInteractionFactory({
+    port, enabled: true, env: {},
+    vesperBrain: {
+      isPureChat: () => false,
+      contextMemory: memory,
+      async routeIntent() { return { track: 'gui_skydive', source: 'llm_router' } },
+    },
+    createModel: () => async ({ role, periodic, history }) => {
+      if (periodic) return { op: 'progress' }
+      if (role === 'fast') {
+        skydivePrompts.push(history.at(-1).user)
+        return { op: 'done', text: '已在 QQ音乐 中操作。' }
+      }
+      return { op: 'report', outcome: 'completed', text: '已在 QQ音乐 中操作。' }
+    },
+  })
+  const interaction = create({
+    clientType: 'desktop', provider: audio, ownerId: 'desktop', sessionId: 's',
+    logger: { info() {}, warn() {} },
+    canSubmit: () => true, modeChanged() {}, async appendContext() {},
+    async requestSpeech() { return { completed: true } },
+    onError() {}, onSettled: () => resolveSettled?.(),
+  })
+  t.after(() => interaction.close('disconnect'))
+
+  // 1. Partial stream + rapid final revision -> MUST open ONLY ONE clean tab ("数据结构", stripping "不是手机结构")
+  let p = nextSettled()
+  interaction.onSpeechStarted({ turnId: 't-bili' })
+  interaction.onInput({ type: 'transcript.delta', role: 'user', content: '打开B站搜索手机', turnId: 't-bili' })
+  interaction.onSpeechStopped({ turnId: 't-bili' })
+  interaction.onInput({ type: 'transcript.final', role: 'user', content: '打开B站，搜索数据结构，不是手机结构。', turnId: 't-bili' })
+  await p
+  const openUrls = executed.filter(a => a.op === 'open_url')
+  assert.equal(openUrls.length, 1)
+  assert.equal(openUrls[0].url, 'https://search.bilibili.com/all?keyword=%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84')
+
+  // 2. Angry complaint mentioning "打开浏览器搜索" MUST NOT open Bing! Goes to Skydive instead.
+  p = nextSettled()
+  interaction.onSpeechStarted({ turnId: 't-qq' })
+  interaction.onInput({ type: 'transcript.final', role: 'user', content: '我不是打开QQ音乐了吗？你在QQ音乐里面搜索，为什么要打开浏览器搜索？', turnId: 't-qq' })
+  interaction.onSpeechStopped({ turnId: 't-qq' })
+  await p
+  assert.equal(executed.filter(a => a.op === 'open_url').length, 1)
+  assert.equal(skydivePrompts.length, 1)
+
+  // 3. Battery question routes in 0ms to system_info
+  assert.deepEqual(matchInstantOsTool('我现在电脑的电量是多少？'), { track: 'os_tool', tool: 'system_info', args: {} })
+})

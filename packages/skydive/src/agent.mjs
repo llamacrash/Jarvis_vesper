@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { PixelStream } from './pixel-stream.mjs'
 
 const overlayActions = new Set(['draw_screen', 'annotate_screen', 'explain_screen', 'clear_annotations'])
-const actions = new Set([...overlayActions, 'click', 'move', 'drag', 'scroll', 'press', 'hotkey', 'text', 'wait', 'batch', 'open_app', 'open_url', 'uia_click', 'uia_set_text'])
+const actions = new Set([...overlayActions, 'click', 'move', 'drag', 'scroll', 'press', 'hotkey', 'text', 'wait', 'batch', 'open_app', 'open_url', 'focus_window', 'uia_click', 'uia_set_text'])
 
 export function validateAction(action, frame) {
   if (!actions.has(action?.op)) throw Error('Unsupported action')
@@ -38,6 +38,11 @@ export function validateAction(action, frame) {
   if (action.op === 'open_url') {
     if (typeof action.url !== 'string' || !/^https?:\/\//i.test(action.url.trim())) throw Error('Invalid url')
     return { op: 'open_url', url: action.url.trim(), ...optLabel }
+  }
+  if (action.op === 'focus_window') {
+    const query = String(action.query || action.app || action.title || '').trim()
+    if (!query || query.length > 100) throw Error('Invalid window query')
+    return { op: 'focus_window', query, ...optLabel }
   }
   if (action.op === 'batch') {
     if (!Array.isArray(action.actions) || !action.actions.length || action.actions.length > 8) {
@@ -485,6 +490,15 @@ export class SkydiveAgent {
           continue
         }
         const action = validateAction(decision, frame)
+        // Duplicate open_url loop breaker: never spam multiple browser tabs in one run.
+        if (action.op === 'open_url' && steps.some(s => s?.op === 'open_url')) {
+          input.fast.record({
+            advisory: 'You ALREADY called open_url in this run. NEVER call open_url again or open duplicate browser tabs! If the user asked to operate inside a desktop app (e.g. QQ音乐/微信/网易云), call {"op":"focus_window","query":"..."} or click inside that app window directly.',
+            revision,
+          })
+          steps.push({ op: 'open_url_loop_blocked' })
+          continue
+        }
         // Stuck-click loop breaker (enabled in live desktop sessions via maxRepeatClicks):
         // if the model clicks nearly the same spot repeatedly, nudge it to type or navigate.
         if (this.maxRepeatClicks >= 2 && action.op === 'click') {

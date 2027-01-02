@@ -34,8 +34,9 @@ const channels = {
   stopAll: 'vesper:stop-all-actions',
 }
 
-const COMPACT_DOCK_SIZE = Object.freeze({ width: 328, height: 126 })
-const EXPANDED_DOCK_SIZE = Object.freeze({ width: 328, height: 306 })
+const COMPACT_DOCK_SIZE = Object.freeze({ width: 260, height: 78 })
+const EXPANDED_DOCK_SIZE = Object.freeze({ width: 260, height: 212 })
+const SUBTITLE_AUTO_HIDE_MS = 7_500
 
 const isWindowId = id => Number.isInteger(id) && id > 0 && id <= 0xffffffff
 const isFrameData = data => typeof data === 'string'
@@ -71,6 +72,7 @@ export class ComputerUsePreview {
       voiceState: 'idle',
       connectionState: '',
       error: '',
+      visible: false,
     }
     this.pixel = {
       streaming: false,
@@ -136,7 +138,20 @@ export class ComputerUsePreview {
 
   showDock() {
     this.previewRequested = true
+    this.subtitle.visible = true
+    this.scheduleSubtitleHide(SUBTITLE_AUTO_HIDE_MS)
     this.refresh()
+  }
+
+  scheduleSubtitleHide(delayMs = SUBTITLE_AUTO_HIDE_MS) {
+    clearTimeout(this.subtitleIdleTimer)
+    this.subtitleIdleTimer = setTimeout(() => {
+      if (this.isExpanded()) return
+      if (['listening', 'processing', 'speaking'].includes(this.subtitle.voiceState)) return
+      this.subtitle.visible = false
+      this.refresh()
+    }, delayMs)
+    this.subtitleIdleTimer.unref?.()
   }
 
   updateSubtitle(event) {
@@ -163,7 +178,11 @@ export class ComputerUsePreview {
         this.subtitle.assistantDraft = `${this.subtitle.assistantDraft}${text}`.slice(-600)
         this.subtitle.assistantLine = this.subtitle.assistantDraft
       }
-      if (this.subtitleDockEnabled) this.previewRequested = true
+      if (this.subtitleDockEnabled) {
+        this.previewRequested = true
+        this.subtitle.visible = true
+        this.scheduleSubtitleHide(SUBTITLE_AUTO_HIDE_MS)
+      }
       this.refresh()
       return
     }
@@ -177,15 +196,25 @@ export class ComputerUsePreview {
         this.subtitle.assistantLine = text.slice(-600)
         this.subtitle.assistantDraft = ''
       }
-      if (this.subtitleDockEnabled) this.previewRequested = true
+      if (this.subtitleDockEnabled) {
+        this.previewRequested = true
+        this.subtitle.visible = true
+        this.scheduleSubtitleHide(SUBTITLE_AUTO_HIDE_MS)
+      }
       this.refresh()
       return
     }
     if (event.kind === 'voice_state') {
       this.subtitle.voiceState = String(event.state || 'idle')
-      if (this.subtitle.voiceState === 'listening') {
+      if (this.subtitle.voiceState === 'listening' || this.subtitle.voiceState === 'processing') {
         this.subtitle.error = ''
-        if (this.subtitleDockEnabled) this.previewRequested = true
+        if (this.subtitleDockEnabled) {
+          this.previewRequested = true
+          this.subtitle.visible = true
+          clearTimeout(this.subtitleIdleTimer)
+        }
+      } else if (this.subtitle.voiceState === 'idle' && this.subtitle.visible) {
+        this.scheduleSubtitleHide(SUBTITLE_AUTO_HIDE_MS)
       }
       this.refresh()
       return
@@ -194,6 +223,7 @@ export class ComputerUsePreview {
       this.subtitle.connectionState = String(event.state || '')
       if (event.state === 'unavailable' && event.message) {
         this.subtitle.error = String(event.message)
+        this.subtitle.visible = true
       } else if (event.state === 'ready' || event.state === 'connected') {
         this.subtitle.error = ''
       }
@@ -202,7 +232,11 @@ export class ComputerUsePreview {
     }
     if (event.kind === 'error' && event.message) {
       this.subtitle.error = String(event.message)
-      if (this.subtitleDockEnabled) this.previewRequested = true
+      if (this.subtitleDockEnabled) {
+        this.previewRequested = true
+        this.subtitle.visible = true
+        this.scheduleSubtitleHide(SUBTITLE_AUTO_HIDE_MS)
+      }
       this.refresh()
     }
   }
@@ -279,12 +313,12 @@ export class ComputerUsePreview {
         this.pixel.telemetry = `${((Date.now() - this.pixel.startedAt) / 1000).toFixed(1)}s`
         this.pixel.startedAt = 0
       }
-      this.schedulePixelCollapse(7_000)
+      this.schedulePixelCollapse(4_500)
       this.refresh()
     }
   }
 
-  schedulePixelCollapse(delayMs = 7_000) {
+  schedulePixelCollapse(delayMs = 4_500) {
     clearTimeout(this.pixelIdleTimer)
     this.pixelIdleTimer = setTimeout(() => {
       if (this.pixel.streaming) return
@@ -293,6 +327,7 @@ export class ComputerUsePreview {
       this.pixel.label = ''
       this.pixel.phase = 'idle'
       this.pixel.telemetry = ''
+      if (this.subtitle.visible) this.scheduleSubtitleHide(SUBTITLE_AUTO_HIDE_MS)
       this.refresh()
     }, delayMs)
     this.pixelIdleTimer.unref?.()
@@ -465,9 +500,13 @@ export class ComputerUsePreview {
     }
   }
 
+  hasSubtitleContent() {
+    return Boolean(this.subtitleDockEnabled && this.subtitle.visible)
+  }
+
   refresh() {
     const hasContent = Boolean(
-      this.subtitleDockEnabled || this.current || this.missions?.length || this.pixel.streaming || this.pixel.image,
+      this.hasSubtitleContent() || this.current || this.missions?.length || this.pixel.streaming || this.pixel.image,
     )
     if (this.previewRequested && hasContent && this.canDock()) {
       const desiredSize = this.desiredDockSize()
@@ -617,7 +656,7 @@ export class ComputerUsePreview {
     const current = this.current
     const missions = this.missions || []
     const expanded = this.isExpanded()
-    if (!this.previewReady || !window || (!this.subtitleDockEnabled && !expanded)) return
+    if (!this.previewReady || !window || (!this.hasSubtitleContent() && !expanded)) return
     const key = current?.windowId ?? null
     if (key && this.source?.key !== key) {
       const source = { key, id: null }
@@ -701,7 +740,9 @@ export class ComputerUsePreview {
   reset() {
     clearTimeout(this.missionIdleTimer)
     clearTimeout(this.pixelIdleTimer)
+    clearTimeout(this.subtitleIdleTimer)
     this.missions = []
+    this.subtitle.visible = false
     this.pixel.streaming = false
     this.pixel.image = null
     this.pixel.cursor = null

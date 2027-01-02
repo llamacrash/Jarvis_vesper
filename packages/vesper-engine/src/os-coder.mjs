@@ -58,16 +58,27 @@ export class VesperOsCoder {
         const usedPct = Math.round(((total - free) / total) * 100)
         const cpuCount = cpus().length
         let topProcs = []
+        let battery = null
         if (process.platform === 'win32') {
           try {
             const { stdout } = await execFileAsync('powershell.exe', [
               '-NoProfile', '-Command',
-              'Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 5 ProcessName, @{N="MB";E={[math]::Round($_.WorkingSet64/1MB)}} | ConvertTo-Json -Compress',
-            ], { timeout: 4000, windowsHide: true })
-            const parsed = JSON.parse(stdout.trim() || '[]')
-            topProcs = Array.isArray(parsed) ? parsed : [parsed]
+              '$b = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1 EstimatedChargeRemaining, BatteryStatus; $p = Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 5 ProcessName, @{N="MB";E={[math]::Round($_.WorkingSet64/1MB)}}; @{battery=$b; procs=@($p)} | ConvertTo-Json -Compress -Depth 3',
+            ], { timeout: 4500, windowsHide: true })
+            const parsed = JSON.parse(stdout.trim() || '{}')
+            if (Array.isArray(parsed.procs)) topProcs = parsed.procs
+            if (parsed.battery && parsed.battery.EstimatedChargeRemaining != null) {
+              const pct = Number(parsed.battery.EstimatedChargeRemaining)
+              const statusCode = Number(parsed.battery.BatteryStatus)
+              const charging = [2, 6, 7, 8, 9].includes(statusCode)
+              const statusLabel = statusCode === 3 ? '已充满' : charging ? '正在充电' : '使用电池中'
+              battery = { percent: pct, charging, statusLabel }
+            }
           } catch {}
         }
+        const batteryText = battery
+          ? `当前电量 ${battery.percent}%（${battery.statusLabel}）。`
+          : ''
         const topText = topProcs.length
           ? `最占内存的是 ${topProcs.slice(0, 3).map(p => `${p.ProcessName}(${p.MB}MB)`).join('、')}。`
           : ''
@@ -75,8 +86,8 @@ export class VesperOsCoder {
           ok: true,
           tool,
           elapsedMs: Math.round(performance.now() - t0),
-          data: { cpuCount, totalMem: formatBytes(total), freeMem: formatBytes(free), usedPct, topProcs },
-          spokenSummary: `当前内存已用 ${usedPct}%（剩余 ${formatBytes(free)} / 共 ${formatBytes(total)}）。${topText}`,
+          data: { cpuCount, totalMem: formatBytes(total), freeMem: formatBytes(free), usedPct, topProcs, battery },
+          spokenSummary: `${batteryText}当前内存已用 ${usedPct}%（剩余 ${formatBytes(free)} / 共 ${formatBytes(total)}）。${topText}`,
         }
       }
 

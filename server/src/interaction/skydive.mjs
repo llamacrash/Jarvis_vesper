@@ -64,17 +64,33 @@ const FAST_APPS = [
   [/\bexcel\b/iu, 'Excel', 'excel'],
   [/\bppt\b|powerpoint/iu, 'PPT', 'ppt'],
   [/网易云/iu, '网易云音乐', '网易云音乐'],
+  [/qq\s*音乐|qqmusic/iu, 'QQ音乐', 'QQ音乐'],
   [/画图|paint/iu, '画图', '画图'],
 ]
+
+const COMPLAINT_OR_RHETORICAL = /(?:为什么|凭什么|干嘛|有病|神经病|谁让你|你是不是|怎么又|怎么会|不是.*吗|不要打开|别打开|别搜)/iu
+const IN_APP_TARGET = /(?:qq\s*音乐|网易云|微信|wechat|\bqq\b|钉钉|飞书|wps|\bword\b|\bexcel\b|vs\s*code|vscode|记事本)/iu
 
 function matchVesperFastPath(rawText) {
   const text = String(rawText || '').trim()
   if (!text || text.length > 160) return null
 
-  // 0. If the user explicitly refers to an on-screen input/control or UI location
+  // 0a. NEVER hijack rhetorical questions, complaints, or negative corrections into blind open_url/open_app!
+  if (COMPLAINT_OR_RHETORICAL.test(text)) {
+    return null
+  }
+
+  // 0b. If the user asks to operate INSIDE a desktop app (e.g., "在QQ音乐里搜索播放句号" / "打开QQ音乐播放歌曲"),
+  // route to Skydive visual GUI Agent so it actually interacts inside that app instead of opening Bing!
+  const hasSecondaryAction = /(?:搜索|搜一下|搜一搜|查询|查一下|输入|打字|点击|点一下|双击|播放|下载|发送|发给|发消息|写一段|写个|整理|删除|保存|登录|翻译|总结|对比|买|下单)/iu.test(text)
+  if (IN_APP_TARGET.test(text) && hasSecondaryAction) {
+    return null
+  }
+
+  // 0c. If the user explicitly refers to an on-screen input/control or UI location
   // ("搜索栏里输入XX" / "点一下搜索框" / "去系统托盘里打开QQ" / "打开已经登录好的账号"),
   // let Skydive GUI Agent operate visually on the current screen instead of blind open_app/open_url!
-  if (/(?:系统托盘|托盘|任务栏|右下角|右上角|左下角|左上角|菜单栏|侧边栏|当前页面|页面里|窗口里|已经登录|已登录)/iu.test(text)) {
+  if (/(?:系统托盘|托盘|任务栏|右下角|右上角|左下角|左上角|菜单栏|侧边栏|当前页面|页面里|窗口里|里面|已经登录|已登录)/iu.test(text)) {
     return null
   }
   if (/(?:搜索框|搜索栏|输入框|文本框|地址栏|聊天框|按钮|图标)/iu.test(text)
@@ -87,7 +103,10 @@ function matchVesperFastPath(rawText) {
   // Negative lookahead prevents "搜索栏"/"搜索框" from ever being parsed as keyword "栏"/"框".
   const searchAfterMatch = /(?:搜一下|搜一搜|搜索|查询|查一下|查一查|找一下|搜)(?!框|栏|页|结果|记录|历史|按钮|图标)(.+)/iu.exec(text)
   if (searchAfterMatch) {
-    const query = searchAfterMatch[1].replace(/^[：:，,\s]+|[。！!？?.!\s]+$/gu, '').trim()
+    const query = searchAfterMatch[1]
+      .replace(/[，,\s]*(?:不是|而不是|别搜|不要搜|不是要).+$/iu, '')
+      .replace(/^[：:，,\s]+|[。！!？?.!\s]+$/gu, '')
+      .trim()
     if (query.length >= 1) {
       for (const [pattern, label, _homeUrl, buildSearch] of FAST_SITES) {
         if (pattern.test(text) && typeof buildSearch === 'function') {
@@ -131,7 +150,6 @@ function matchVesperFastPath(rawText) {
   if (urlMatch && /打开|访问|跳转|进入|看/iu.test(text)) {
     return { kind: 'open_url', label: urlMatch[1], url: urlMatch[1] }
   }
-  const hasSecondaryAction = /(?:搜索|搜一下|搜一搜|查询|查一下|输入|打字|点击|点一下|双击|播放|下载|发送|发给|发消息|写一段|写个|整理|删除|保存|登录|翻译|总结|对比|买|下单)/iu.test(text)
   if (!hasSecondaryAction && /(?:打开|启动|进入|上一下|去|进|看下|看看)/iu.test(text) && text.length <= 42) {
     for (const [pattern, label, url] of FAST_SITES) {
       if (pattern.test(text)) return { kind: 'open_url', label, siteLabel: label, isHomepage: true, url }
@@ -326,6 +344,7 @@ export class SkydiveInteraction {
   }
 
   resetSpeech() {
+    clearTimeout(this.turn?.streamFastTimer)
     const previous = this.asr
     this.asr = null
     previous?.close()
@@ -413,6 +432,7 @@ export class SkydiveInteraction {
     const turn = this.turn
     if (role !== 'user' || turn?.turnId !== turnId) return
     if (type === Event.TRANSCRIPT_DISCARD) {
+      clearTimeout(turn.streamFastTimer)
       this.turn = null
     } else if (type === Event.TRANSCRIPT_DELTA && turn.voice && !turn.stopped) {
       turn.content = content
@@ -429,6 +449,9 @@ export class SkydiveInteraction {
         turn.final = content
         return
       }
+      clearTimeout(turn.streamFastTimer)
+      turn.streamFastTimer = null
+      turn.final = content
       turn.stopped = true
       const duplicate = turn.sent && withoutPunctuation(turn.sent) === withoutPunctuation(content)
       this.logger.info('computer_use.transcript', {
@@ -534,9 +557,26 @@ export class SkydiveInteraction {
       return
     }
     const fastIntent = this.vesperBrain ? matchVesperFastPath(text) : null
-    // If an identical fast-path is already running for this turn, don't invalidate turn.sent on minor ASR final edits!
-    if (revision && turn.state === 'fast_path' && turn.fastPathKey && fastIntent && fastIntentKey(fastIntent) === turn.fastPathKey) {
-      this.logger.info('computer_use.fast_path_revision_kept', { turnId, kind: fastIntent.kind })
+    // Never fire a duplicate side-effectful fast-path (e.g. two open_url tabs) on ASR revision of the same turn!
+    if (revision && turn.state === 'fast_path' && (turn.fastPathExecuted || (turn.fastPathKey && fastIntent && fastIntentKey(fastIntent) === turn.fastPathKey))) {
+      this.logger.info('computer_use.fast_path_revision_kept', { turnId, kind: fastIntent?.kind || 'executed' })
+      return
+    }
+    // Partial stream transcript (before TRANSCRIPT_FINAL): defer side-effectful fast-path launches
+    // by 260ms so TRANSCRIPT_FINAL supersedes truncated ASR ("手机" -> "手机结构") cleanly without opening 2 tabs!
+    const sideEffectCandidate = pendingFollowUp || fastIntent
+    const isPartialStream = Boolean(turn.voice && !turn.final && !revision)
+    if (this.vesperBrain && isPartialStream && sideEffectCandidate
+      && ['open_url', 'open_app', 'browser_research', 'save_report'].includes(sideEffectCandidate.kind)) {
+      clearTimeout(turn.streamFastTimer)
+      const generation = this.generation
+      turn.streamFastTimer = setTimeout(() => {
+        turn.streamFastTimer = null
+        if (!this.active || generation !== this.generation || this.turn !== turn || turn.final || turn.fastPathExecuted) return
+        turn.final = text
+        this.dispatch(turn, text)
+      }, 260)
+      turn.streamFastTimer.unref?.()
       return
     }
     this.droppedChatTurn = null
@@ -544,6 +584,7 @@ export class SkydiveInteraction {
     if (this.vesperBrain) {
       if (pendingFollowUp) {
         turn.state = 'fast_path'
+        turn.fastPathExecuted = true
         turn.fastPathKey = fastIntentKey(pendingFollowUp)
         this.logger.info('computer_use.memory_followup', { turnId, kind: pendingFollowUp.kind })
         this.#runFastPath(pendingFollowUp, turnId)
@@ -551,6 +592,7 @@ export class SkydiveInteraction {
       }
       if (fastIntent) {
         turn.state = 'fast_path'
+        turn.fastPathExecuted = true
         turn.fastPathKey = fastIntentKey(fastIntent)
         this.logger.info('computer_use.fast_path', { turnId, kind: fastIntent.kind })
         this.#runFastPath(fastIntent, turnId)

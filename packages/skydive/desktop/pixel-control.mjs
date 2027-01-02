@@ -312,12 +312,12 @@ export function pixelHost({ screen, desktopCapturer, systemPreferences, globalSh
     }
     if (['hud', 'preview_handoff', 'uia_tree', 'active_window', 'open_app', 'open_url',
       'list_windows', 'focus_window', 'clipboard_read', 'clipboard_write', 'volume_control'].includes(action.op)) {
-      if (action.op === 'open_app' || action.op === 'open_url') {
+      if (action.op === 'open_app' || action.op === 'open_url' || action.op === 'focus_window') {
         onPreviewEvent?.({
           type: 'action',
           op: action.op,
           phase: 'open',
-          label: action.label || (action.op === 'open_app' ? `打开 ${action.app}` : '打开网页'),
+          label: action.label || (action.op === 'open_app' ? `打开 ${action.app}` : action.op === 'focus_window' ? `切到 ${action.query}` : '打开网页'),
         })
         const result = await input.execute(action)
         // Capture quick live confirmation frames so even <80ms fast-path

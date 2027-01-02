@@ -286,34 +286,34 @@ test('supports docked Skydive subtitle bar, live video-stream expansion, and sil
     canDock: () => true,
     reserveDock: (visible, size) => {
       reserved.push({ visible, size })
-      return visible ? { x: 10, y: 170, width: size?.width || 328, height: size?.height || 126 } : null
+      return visible ? { x: 10, y: 170, width: size?.width || 260, height: size?.height || 78 } : null
     },
     translate: label => label,
     logger: { warn() {} },
   })
   t.after(() => preview.reset())
 
-  // 1. Compact subtitle dock opens immediately on refresh
+  // 1. Idle state stays completely hidden (no intrusive black box on desktop!)
   preview.refresh()
+  assert.equal(preview.window, null)
+
+  // 2. Live user + assistant streaming subtitles open compact translucent pill (256x68)
+  preview.updateSubtitle({ kind: 'transcript_delta', role: 'user', content: '打开B站', replace: true })
   const win = preview.window
   assert.ok(win)
-  assert.deepEqual(reserved.at(-1), { visible: true, size: { width: 328, height: 126 } })
+  assert.deepEqual(reserved.at(-1), { visible: true, size: { width: 260, height: 78 } })
   ipc.emit('vesper:computer-use-preview-ready', { sender: win.webContents })
+  preview.updateSubtitle({ kind: 'transcript_delta', role: 'assistant', content: '好的，', turnId: 't1' })
+  preview.updateSubtitle({ kind: 'transcript_delta', role: 'assistant', content: '正在打开。', turnId: 't1' })
   let frame = win.sent.at(-1)[1]
   assert.equal(frame.expanded, false)
   assert.equal(frame.subtitleOnly, true)
-
-  // 2. Live user + assistant streaming subtitles render into dock
-  preview.updateSubtitle({ kind: 'transcript_delta', role: 'user', content: '打开B站', replace: true })
-  preview.updateSubtitle({ kind: 'transcript_delta', role: 'assistant', content: '好的，', turnId: 't1' })
-  preview.updateSubtitle({ kind: 'transcript_delta', role: 'assistant', content: '正在打开。', turnId: 't1' })
-  frame = win.sent.at(-1)[1]
   assert.equal(frame.userLine, '打开B站')
   assert.equal(frame.assistantLine, '好的，正在打开。')
 
-  // 3. Skydive start + live frame + action expands viewport to 316x298 and updates reticle
+  // 3. Skydive start + live frame + action expands translucent live viewport to 256x204
   preview.receivePixelPreview({ type: 'start', label: '正在查看屏幕' })
-  assert.deepEqual(reserved.at(-1), { visible: true, size: { width: 328, height: 306 } })
+  assert.deepEqual(reserved.at(-1), { visible: true, size: { width: 260, height: 212 } })
   preview.receivePixelPreview({ type: 'live_frame', image: 'data:image/jpeg;base64,ZmFrZQ==', nx: 0.5, ny: 0.4 })
   preview.receivePixelPreview({ type: 'action', op: 'click', phase: 'click', label: '点击搜索框', nx: 0.62, ny: 0.25 })
   frame = win.sent.at(-1)[1]

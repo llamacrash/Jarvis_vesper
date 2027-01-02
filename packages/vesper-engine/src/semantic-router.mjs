@@ -30,7 +30,7 @@ const VALID_OS_TOOLS = new Set([
   'search_files',
 ])
 
-const ACTION_OR_SCREEN_HINT = /(?:打开|启动|关闭|切到|切换|点击|点一下|双击|右键|滚动|滑动|输入|打字|搜索|搜一下|查一下|调研|屏幕|画面|当前页面|这个页面|这个窗口|框出|标出|圈出|截图|浏览器|网页|桌面|文件|文件夹|表格|文档|pdf|excel|word|ppt|剪贴板|音量|静音|内存|cpu|微信|b站|哔哩哔哩|百度|知乎|github|vscode|代码|脚本|运行|执行|报错|错误|帮我看|看看我|看看这|保存|删除|重命名|整理)/iu
+const ACTION_OR_SCREEN_HINT = /(?:打开|启动|关闭|切到|切换|点击|点一下|双击|右键|滚动|滑动|输入|打字|搜索|搜一下|查一下|调研|屏幕|画面|当前页面|这个页面|这个窗口|框出|标出|圈出|截图|浏览器|网页|桌面|文件|文件夹|表格|文档|pdf|excel|word|ppt|剪贴板|音量|静音|内存|cpu|电量|电池|多少电|微信|b站|哔哩哔哩|百度|知乎|github|vscode|qq音乐|网易云|代码|脚本|运行|执行|报错|错误|帮我看|看看我|看看这|保存|删除|重命名|整理|播放)/iu
 
 /**
  * Deterministic 0ms guard for pure conversation / greetings / identity Q&A.
@@ -76,7 +76,7 @@ export function matchInstantOsTool(rawText) {
   const text = String(rawText || '').trim()
   if (!text || text.length > 90) return null
 
-  if (/(?:内存|cpu|系统资源|卡不卡|电脑状态|什么程序最占内存|占内存)/iu.test(text)
+  if (/(?:电量|电池|还有多少电|剩多少电|电还剩多少|内存|cpu|系统资源|卡不卡|电脑状态|什么程序最占内存|占内存)/iu.test(text)
     && !/(?:查一下|搜一下|百度|网页|买|推荐)/iu.test(text)) {
     return { track: 'os_tool', tool: 'system_info', args: {} }
   }
@@ -176,6 +176,7 @@ export class VesperSemanticRouter {
               '核心决策铁律：',
               '- 纯聊天/问身份/常识问题，才选 "chat"！若用户是在追问操作结果、催促或确认上一步（如“页面怎么没跳转”“不然呢”“我不是说了吗”“怎么没动”“继续”），绝对不能选 chat，必须选 "gui_skydive"！',
               '- 用户说“打开浏览器搜索XX / 打开某网站 / 在当前页面搜索 / 点某个按钮 / 看看我屏幕上是什么”，绝对不要选 browser_research，优先选 gui_skydive 或精准站内 open_url！',
+              '- 若用户要求在桌面客户端软件（如 QQ音乐、网易云音乐、微信、QQ、WPS、VS Code）里面搜索、播放歌曲或操作界面，绝对不要选 open_url，必须选 "gui_skydive"！',
               '- 选 os_tool 时，focus_window 必须提供非空 args.query，clipboard_write 必须提供非空 args.text；若用户只说“退出/算了”绝不要选 focus_window！',
               '- 凡是本地文件整理/表格处理，优先选 os_code；凡是系统窗口/音量/剪贴板/内存查询，优先选 os_tool。',
               '只输出合法 JSON 对象，例如：{"track":"chat"} 或 {"track":"gui_skydive"}',

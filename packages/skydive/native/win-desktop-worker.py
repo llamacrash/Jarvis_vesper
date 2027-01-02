@@ -758,7 +758,10 @@ APP_ALIASES = {
     "ppt": ["POWERPNT.EXE", "wpp.exe"],
     "powerpoint": ["POWERPNT.EXE", "wpp.exe"],
     "网易云音乐": ["cloudmusic.exe"],
-    "音乐": ["cloudmusic.exe", "QQMusic.exe"],
+    "网易云": ["cloudmusic.exe"],
+    "qq音乐": ["QQMusic.exe"],
+    "qqmusic": ["QQMusic.exe"],
+    "音乐": ["QQMusic.exe", "cloudmusic.exe"],
 }
 
 
@@ -796,11 +799,15 @@ def find_start_menu_shortcut(query):
     return None
 
 
-def _try_focus_after_launch(query, wait_sec=0.18):
+def _try_focus_after_launch(query, wait_sec=0.18, retries=6):
     try:
         if wait_sec > 0:
             time.sleep(wait_sec)
-        focus_matching_window(query=query)
+        for _ in range(max(1, int(retries))):
+            res = focus_matching_window(query=query)
+            if isinstance(res, dict) and res.get("ok"):
+                return
+            time.sleep(0.16)
     except Exception:
         pass
 

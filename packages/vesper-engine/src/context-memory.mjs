@@ -286,11 +286,12 @@ export class VesperContextMemory {
 
     // 2b. Site-specific search follow-up right after opening a site homepage (e.g. just opened B站 -> "搜一下罗翔")
     const lastAction = this.latestAction()
-    if (lastAction && lastAction.siteLabel && this.now() - lastAction.at < 90_000) {
+    if (lastAction && lastAction.siteLabel && this.now() - lastAction.at < 90_000
+      && !/(?:为什么|凭什么|干嘛|有病|不是.*吗|不要|别打开|播放|qq音乐|网易云|微信|里面)/iu.test(text)) {
       const buildSearch = SITE_SEARCH_BUILDERS.get(lastAction.siteLabel)
-      const siteFollow = /^(?:帮我)?(?:在里面|在这里|直接)?(?:搜一下|搜一搜|搜索|查一下|找一下|搜)(.+)/iu.exec(text)
+      const siteFollow = /^(?:帮我)?(?:在里面|在这里|直接)?(?:搜一下|搜一搜|搜索|查一下|找一下|搜)(?!框|栏|页|结果)(.+)/iu.exec(text)
       if (buildSearch && siteFollow) {
-        const q = stripPunct(siteFollow[1])
+        const q = stripPunct(siteFollow[1].replace(/[，,\s]*(?:不是|而不是|别搜|不要搜|不是要).+$/iu, ''))
         if (q.length >= 1 && !/百度|必应|知乎|github|b站|哔哩哔哩|小红书|抖音|淘宝|京东/iu.test(text)) {
           this.clearPendingOffer()
           return {
