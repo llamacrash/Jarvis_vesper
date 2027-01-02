@@ -1,6 +1,6 @@
 import { createRealtimeFrontend } from './realtime-provider.mjs'
 import { ReconnectBackoff } from './reconnect-backoff.mjs'
-import { RealtimeConfigurationError } from './realtime-errors.mjs'
+import { isRecoverableRealtimeInactivityError, RealtimeConfigurationError } from './realtime-errors.mjs'
 import { realtimeConnectionStatus } from './realtime-connection-status.mjs'
 
 /**
@@ -23,6 +23,7 @@ export class RealtimeProviderSession {
     onConnected,
     onReady,
     onDisconnected,
+    onIdleClosed,
     onReconnected,
     onConnectionState,
     onError,
@@ -48,6 +49,7 @@ export class RealtimeProviderSession {
     this.onConnected = onConnected
     this.onReady = onReady
     this.onDisconnected = onDisconnected
+    this.onIdleClosed = onIdleClosed
     this.onReconnected = onReconnected
     this.onConnectionState = onConnectionState
     this.onError = onError
@@ -217,7 +219,7 @@ export class RealtimeProviderSession {
         if (this.frontend === createdFrontend) this.onResponseSettled?.(event)
       },
       onError: error => this.#handleProviderError(createdFrontend, error),
-      onClose: () => this.#handleClose(createdFrontend),
+      onClose: closeInfo => this.#handleClose(createdFrontend, closeInfo),
     })
     this.frontend = createdFrontend
     let createdConnectPromise
@@ -335,7 +337,7 @@ export class RealtimeProviderSession {
     }
   }
 
-  #handleClose(createdFrontend) {
+  #handleClose(createdFrontend, closeInfo = null) {
     if (this.frontend !== createdFrontend) return
     const connectedMs = this.connectedAt ? Date.now() - this.connectedAt : 0
     this.logger.warn('realtime.closed', {
@@ -347,6 +349,14 @@ export class RealtimeProviderSession {
     this.frontend = null
     this.onDisconnected()
     if (!this.shouldReconnect()) return
+    const idleTimeoutClose = closeInfo?.code === 1007
+      && isRecoverableRealtimeInactivityError(closeInfo?.reason || '')
+      && this.pendingAudio.length === 0
+      && !this.pendingImage
+    if (idleTimeoutClose && this.onIdleClosed?.(closeInfo) === true) {
+      this.connectedAt = 0
+      return
+    }
     this.onConnectionState({
       state: 'unavailable',
       provider: this.providerKey,

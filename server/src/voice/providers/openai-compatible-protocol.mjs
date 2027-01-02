@@ -16,7 +16,23 @@ export const openAiCompatibleProtocol = Object.freeze({
     ...payload,
   }),
 
-  normalizeIncoming: event => event,
+  normalizeIncoming: event => {
+    // DashScope sends top-level {"code":"Arrearage","message":"..."} frames
+    // without a "type" field before closing with 1006. Normalize them into a
+    // standard error event so fatal billing/auth checks stop reconnect loops.
+    if (event && typeof event === 'object' && !event.type && (event.code || event.message)) {
+      const code = String(event.code || '').trim()
+      const message = String(event.message || '').trim()
+      return {
+        type: 'error',
+        error: {
+          ...(code ? { code } : {}),
+          message: code && message ? `${code}: ${message}` : (message || code),
+        },
+      }
+    }
+    return event
+  },
 
   sessionUpdate: session => ({
     type: 'session.update',

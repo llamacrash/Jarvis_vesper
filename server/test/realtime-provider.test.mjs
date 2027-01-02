@@ -289,6 +289,21 @@ test('classifies non-recoverable DashScope account errors as fatal', () => {
   )
 })
 
+test('normalizes bare DashScope top-level error frames without type into fatal error events', () => {
+  const provider = REALTIME_PROVIDERS.vesper
+  const normalized = provider.protocol.normalizeIncoming({
+    code: 'Arrearage',
+    message: 'Access denied, please make sure your account is in good standing.',
+    request_id: 'req_arrearage_1',
+  })
+  assert.equal(normalized.type, 'error')
+  assert.equal(normalized.error.code, 'Arrearage')
+  assert.equal(
+    provider.classifyError(realtimeEventErrorMessage(normalized)),
+    'fatal',
+  )
+})
+
 test('classifies DashScope content inspection errors for clean-session recovery', () => {
   const provider = REALTIME_PROVIDERS.vesper
   for (const message of [
@@ -1098,7 +1113,7 @@ test('builds cache-friendly policy, identity, memory and reconnect context', () 
     }],
   })
 
-  assert.match(prompt, /千问Audio/)
+  assert.match(prompt, /Vesper/)
   assert.match(prompt, /与用户进行全双工语音交互的统一助手/)
   assert.match(prompt, /不要把自己描述成前台模型、后台模型/)
   assert.match(prompt, /Asia\/Shanghai/)

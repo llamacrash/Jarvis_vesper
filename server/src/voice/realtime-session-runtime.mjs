@@ -340,6 +340,18 @@ export function createRealtimeSessionRuntime({
         state: 'idle',
       })
     },
+    onIdleClosed: closeInfo => {
+      if (interaction?.running || turns.userSpeaking || announcementWindow.isBlocked()) {
+        return false
+      }
+      connectionLogger.info('realtime.idle_standby', {
+        provider: realtimeSession.providerKey,
+        code: closeInfo?.code,
+        reason: closeInfo?.reason || '',
+      })
+      enterSleep()
+      return true
+    },
     onReconnected: () => {
       announcements.flush()
       progressAnnouncements.flush()
@@ -1070,7 +1082,10 @@ export function createRealtimeSessionRuntime({
     syncProviderInputMute()
     presenceController.wake()
     sleepController.wake()
-    if (realtimeSession.provider()?.capabilities?.inputMuteOnSleep && (inputEnabled || outputEnabled)) {
+    if (
+      (realtimeSession.provider()?.capabilities?.inputMuteOnSleep || !realtimeSession.ready)
+      && (inputEnabled || outputEnabled)
+    ) {
       ensureConversation().catch(reportFrontendError)
     }
     emit({

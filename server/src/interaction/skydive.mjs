@@ -777,7 +777,8 @@ export class SkydiveInteraction {
     if (turn?.voice && !turn.stopped) return
     const now = Date.now()
     const normalizedSpoken = withoutPunctuation(next.text)
-    if (this.lastSpoken
+    const sameOrUntrackedTurn = !turn?.turnId || !this.lastSpoken?.turnId || this.lastSpoken.turnId === turn.turnId
+    if (this.lastSpoken && sameOrUntrackedTurn
       && ((turn?.turnId && this.lastSpoken.turnId === turn.turnId && this.lastSpoken.kind === next.kind)
         || (this.lastSpoken.text === normalizedSpoken && now - this.lastSpoken.at < 4500))) {
       this.logger.info('computer_use.speech_deduped', { turnId: turn?.turnId, kind: next.kind })

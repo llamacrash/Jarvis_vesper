@@ -328,12 +328,13 @@ export class RealtimeFrontend {
         finish(error)
       })
       ws.on('close', (code, reason) => {
+        const reasonText = reason?.toString().slice(0, 512) || ''
         this.audioDiagnostics?.stop()
         this.diagnose({
           event: 'realtime.transport_closed',
           provider: this.provider.key,
           code,
-          reason: reason?.toString().slice(0, 512) || '',
+          reason: reasonText,
         })
         this.ready = false
         this.protocol.sessionClose?.('transport_closed')
@@ -341,7 +342,7 @@ export class RealtimeFrontend {
         this.recentContextInjected = false
         this.resetResponses()
         finish(new Error(`${this.provider.label} 连接已关闭`))
-        this.onClose?.()
+        this.onClose?.({ code, reason: reasonText })
       })
       ws.on('message', raw => {
         let providerEvent
