@@ -421,5 +421,5 @@ test('delegated voice turn rescues a router chat drop so no silent black hole oc
   interaction.onDelegatedTurn(turnId)
   await settled.promise
   assert.equal(speech.length, 1)
-  assert.match(speech[0].text, /已经帮你继续搜索了/)
+  assert.match(speech[0].text.text, /已经帮你继续搜索了/)
 })
