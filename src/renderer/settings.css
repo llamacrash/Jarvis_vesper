@@ -5,7 +5,7 @@
   --border: rgba(255, 255, 255, 0.10);
   --ink: #f4f3ee;
   --ink-dim: #9a9890;
-  --accent: #d9401f;
+  --accent: #0369a1;
   --ok: #34d399;
   --err: #f87171;
   --font: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
@@ -40,7 +40,7 @@ body {
 
 .titlebar h1 {
   margin: 0;
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 600;
   letter-spacing: -0.02em;
 }

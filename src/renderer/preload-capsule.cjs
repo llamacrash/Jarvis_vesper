@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('vesper', {
   stop: () => ipcRenderer.send('vesper:stop'),
   openSettings: () => ipcRenderer.send('vesper:open-settings'),
   respondApproval: (id, approved) => ipcRenderer.send('vesper:approval-response', id, approved),
-  resizeCapsule: (width, height) => ipcRenderer.send('vesper:resize-capsule', width, height),
+  setPassthrough: ignore => ipcRenderer.send('vesper:set-passthrough', Boolean(ignore)),
   dragStart: () => ipcRenderer.send('vesper:drag-start'),
   dragMove: (dx, dy) => ipcRenderer.send('vesper:drag-move', dx, dy),
   dragEnd: () => ipcRenderer.send('vesper:drag-end'),

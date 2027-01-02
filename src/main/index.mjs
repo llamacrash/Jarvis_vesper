@@ -69,7 +69,11 @@ let lastCapsuleState = {
 }
 const pendingApprovals = new Map()
 
-// --- Anchor Persistence (grows upward cleanly from bottom-center) ---
+const STAGE_WIDTH = 480
+const STAGE_HEIGHT = 400
+const STAGE_BOTTOM_PAD = 36
+
+// --- Anchor Persistence (fixed stage window: ZERO setBounds flicker, ZERO shadow clipping!) ---
 function loadAnchor() {
   try {
     if (existsSync(POS_PATH)) {
@@ -80,7 +84,7 @@ function loadAnchor() {
   const { workArea } = screen.getPrimaryDisplay()
   return {
     centerX: Math.round(workArea.x + workArea.width / 2),
-    bottomY: workArea.y + workArea.height - 26,
+    bottomY: workArea.y + workArea.height - 20,
   }
 }
 
@@ -92,29 +96,22 @@ function saveAnchor(anchor) {
   } catch {}
 }
 
-function targetCapsuleSize() {
-  if (currentView === 'standby') return { width: 120, height: 44 }
-  const hasApproval = pendingApprovals.size > 0
-  if (currentView === 'live' && lastCapsuleState.liveFrame) {
-    return { width: 392, height: hasApproval ? 356 : 292 }
-  }
-  const hasCaption = Boolean(lastCapsuleState.status || lastCapsuleState.assistantLine)
-  if (hasApproval) return { width: 392, height: hasCaption ? 196 : 144 }
-  return { width: 392, height: hasCaption ? 124 : 58 }
+function stageBoundsForAnchor(anchor) {
+  const display = screen.getDisplayNearestPoint({ x: anchor.centerX, y: anchor.bottomY })
+  const wa = display.workArea
+  const x = Math.max(wa.x - 36, Math.min(wa.x + wa.width - STAGE_WIDTH + 36, Math.round(anchor.centerX - STAGE_WIDTH / 2)))
+  const y = Math.max(wa.y - 24, Math.min(wa.y + wa.height - STAGE_HEIGHT + STAGE_BOTTOM_PAD, Math.round(anchor.bottomY - STAGE_HEIGHT + STAGE_BOTTOM_PAD)))
+  return { x, y, width: STAGE_WIDTH, height: STAGE_HEIGHT }
 }
 
 function layoutCapsule() {
   if (!capsuleWindow || capsuleWindow.isDestroyed()) return
   const anchor = savedAnchor || loadAnchor()
   savedAnchor = anchor
-  const { width, height } = targetCapsuleSize()
-  const display = screen.getDisplayNearestPoint({ x: anchor.centerX, y: anchor.bottomY })
-  const wa = display.workArea
-  const x = Math.max(wa.x + 8, Math.min(wa.x + wa.width - width - 8, Math.round(anchor.centerX - width / 2)))
-  const y = Math.max(wa.y + 8, Math.min(wa.y + wa.height - height - 8, Math.round(anchor.bottomY - height)))
+  const next = stageBoundsForAnchor(anchor)
   const cur = capsuleWindow.getBounds()
-  if (cur.x !== x || cur.y !== y || cur.width !== width || cur.height !== height) {
-    capsuleWindow.setBounds({ x, y, width, height }, false)
+  if (cur.x !== next.x || cur.y !== next.y || cur.width !== next.width || cur.height !== next.height) {
+    capsuleWindow.setBounds(next, false)
   }
 }
 
@@ -126,7 +123,6 @@ function pushState(patch = {}) {
     asrActive: Boolean(asrClient?.active || asrClient?.connectPromise),
     wakeReady: wakeEngine.ready && config.wakeWordEnabled,
   }
-  layoutCapsule()
   if (capsuleReady && capsuleWindow && !capsuleWindow.isDestroyed()) {
     capsuleWindow.webContents.send('vesper:state', lastCapsuleState)
   }
@@ -402,6 +398,7 @@ function wakeCapsule({ source = 'shortcut', enableAsr = true, focusInput = false
   currentView = agent.isRunning && lastCapsuleState.liveFrame ? 'live' : 'active'
   if (capsuleWindow && !capsuleWindow.isDestroyed()) {
     if (focusInput) {
+      capsuleWindow.setIgnoreMouseEvents(false)
       capsuleWindow.show()
       capsuleWindow.focus()
     } else {
@@ -436,11 +433,9 @@ function sleepCapsule() {
 function createCapsuleWindow() {
   const anchor = loadAnchor()
   savedAnchor = anchor
+  const bounds = stageBoundsForAnchor(anchor)
   const win = new BrowserWindow({
-    width: 120,
-    height: 44,
-    x: Math.round(anchor.centerX - 60),
-    y: anchor.bottomY - 44,
+    ...bounds,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
@@ -462,6 +457,7 @@ function createCapsuleWindow() {
   })
   win.setAlwaysOnTop(true, 'floating')
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  win.setIgnoreMouseEvents(true, { forward: true })
   win.webContents.session.setPermissionCheckHandler((_wc, perm) => perm === 'media')
   win.webContents.session.setPermissionRequestHandler((_wc, perm, cb, details) => {
     const types = details?.mediaTypes || []
@@ -626,6 +622,11 @@ ipcMain.handle('vesper:submit-text', async (_ev, text) => {
 ipcMain.on('vesper:approval-response', (_ev, id, approved) => {
   pendingApprovals.get(id)?.resolve(Boolean(approved))
 })
+ipcMain.on('vesper:set-passthrough', (_ev, ignore) => {
+  if (!capsuleWindow || capsuleWindow.isDestroyed()) return
+  if (ignore) capsuleWindow.setIgnoreMouseEvents(true, { forward: true })
+  else capsuleWindow.setIgnoreMouseEvents(false)
+})
 ipcMain.on('vesper:drag-start', () => {
   if (!capsuleWindow || capsuleWindow.isDestroyed()) return
   const b = capsuleWindow.getBounds()
@@ -640,7 +641,7 @@ ipcMain.on('vesper:drag-move', (_ev, dx, dy) => {
 ipcMain.on('vesper:drag-end', () => {
   if (!capsuleWindow || capsuleWindow.isDestroyed()) return
   const b = capsuleWindow.getBounds()
-  saveAnchor({ centerX: Math.round(b.x + b.width / 2), bottomY: b.y + b.height })
+  saveAnchor({ centerX: Math.round(b.x + b.width / 2), bottomY: b.y + b.height - STAGE_BOTTOM_PAD })
   dragOrigin = null
 })
 

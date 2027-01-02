@@ -1,19 +1,21 @@
 :root {
   color-scheme: dark;
-  --glass-standby: rgba(20, 22, 28, 0.34);
-  --glass-active: rgba(18, 20, 26, 0.42);
-  --glass-live: rgba(16, 18, 24, 0.48);
-  --glass-edge: rgba(255, 255, 255, 0.18);
-  --glass-sheen: rgba(255, 255, 255, 0.24);
-  --ink: #ffffff;
-  --ink-dim: rgba(255, 255, 255, 0.74);
-  --ink-faint: rgba(255, 255, 255, 0.56);
-  --signal: #ff5a36;
-  --brass: #f5c97b;
-  --sage: #4ade80;
-  --danger: #f87171;
+  /* Crisp OpenAI Skydive Smoked Crystal — neutral obsidian glass, zero muddy gray cast */
+  --crystal-bg: rgba(14, 15, 19, 0.84);
+  --crystal-bg-standby: rgba(16, 17, 22, 0.78);
+  --crystal-rim: rgba(255, 255, 255, 0.14);
+  --crystal-rim-hover: rgba(255, 255, 255, 0.24);
+  --crystal-sheen: rgba(255, 255, 255, 0.22);
+  --ink: #f7f8fa;
+  --ink-secondary: #a1a7b3;
+  --ink-muted: #6f7685;
+  --sky: #5cc8ff;
+  --sky-soft: rgba(92, 200, 255, 0.18);
+  --stop: #ef4444;
   --font-sans: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  --ease-morph: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   font: 13px/1.45 var(--font-sans);
   background: transparent;
 }
@@ -27,7 +29,7 @@
 }
 
 ::selection {
-  background: rgba(255, 90, 54, 0.32);
+  background: rgba(92, 200, 255, 0.30);
   color: #ffffff;
 }
 
@@ -40,100 +42,109 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
-body {
-  padding: 4px;
+/* Generous 44px transparent stage margin guarantees multi-layer shadows NEVER clip! */
+.stage {
+  width: 100%;
+  height: 100%;
+  padding: 28px 44px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
   background: transparent;
 }
 
-/* Single morphing translucent frosted glass capsule */
-.glass-shell {
-  width: 100%;
-  height: 100%;
-  border-radius: 20px;
-  background: var(--glass-standby);
-  backdrop-filter: blur(24px) saturate(1.45);
-  -webkit-backdrop-filter: blur(24px) saturate(1.45);
-  border: 1px solid var(--glass-edge);
+/* Single morphing Dynamic-Island / Skydive smoked-crystal capsule */
+.island {
+  position: relative;
+  width: 124px;
+  border-radius: 23px;
+  background: rgba(16, 17, 22, 0.82);
+  border: 1px solid var(--crystal-rim);
   box-shadow:
-    0 10px 30px rgba(0, 0, 0, 0.20),
-    inset 0 1px 0 var(--glass-sheen);
-  color: var(--ink);
+    0 18px 40px -10px rgba(0, 0, 0, 0.48),
+    0 6px 16px -4px rgba(0, 0, 0, 0.30),
+    inset 0 1px 0 var(--crystal-sheen);
+  color: #f7f8fa;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transition: background-color 180ms ease, border-color 180ms ease;
+  transition:
+    width 380ms var(--ease-morph),
+    border-radius 360ms var(--ease-morph),
+    background-color 260ms ease,
+    border-color 220ms ease,
+    box-shadow 340ms var(--ease-morph),
+    transform 240ms var(--ease-out);
+  will-change: width, transform;
 }
 
-body[data-view="active"] .glass-shell {
-  border-radius: 18px;
-  background: var(--glass-active);
+.island:hover {
+  border-color: var(--crystal-rim-hover);
 }
 
-body[data-view="live"] .glass-shell {
-  border-radius: 18px;
-  background: var(--glass-live);
+body[data-view="standby"] .island:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 22px 44px -10px rgba(0, 0, 0, 0.54),
+    0 8px 18px -4px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.30);
 }
 
-/* 1. Standby pill — airy, compact, zero visual clutter */
-.standby-pill {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  width: 100%;
-  height: 100%;
-  padding: 0 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: var(--ink);
-  cursor: pointer;
-  user-select: none;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+body[data-view="active"] .island,
+body[data-view="live"] .island {
+  width: 392px;
+  border-radius: 22px;
+  background: rgba(14, 15, 19, 0.86);
 }
 
-.standby-pill:focus-visible {
-  outline: 2px solid #ffffff;
-  outline-offset: -3px;
-  border-radius: 18px;
+/* Crisp top specular rim accent during active thinking/observing */
+.sheen-bar {
+  position: absolute;
+  top: 0;
+  left: 18%;
+  right: 18%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(125, 211, 252, 0.75), transparent);
+  opacity: 0;
+  transition: opacity 220ms ease;
+  pointer-events: none;
+  z-index: 6;
 }
 
-.orb-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.85);
-  flex: none;
+body[data-phase="thinking"] .sheen-bar,
+body[data-phase="observing"] .sheen-bar {
+  opacity: 1;
 }
 
-body[data-wake-ready="true"] .orb-dot {
-  background: var(--sage);
+/* Continuous 60fps collapse wrapper (zero display:none jumping!) */
+.collapse-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 360ms var(--ease-morph),
+    opacity 240ms ease;
 }
 
-.brand-name {
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
+.collapse-wrap.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
 }
 
-/* 2. Active Skydive capsule body */
-.active-body {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
+.collapse-inner {
+  overflow: hidden;
   min-height: 0;
 }
 
-/* Live 16:10 Skydive video-stream viewport */
+/* 1. Embedded 16:10 live desktop video-stream viewport */
 .viewport {
   position: relative;
-  flex: none;
-  height: 164px;
-  margin: 8px 8px 0;
-  border-radius: 12px;
-  background: rgba(10, 12, 16, 0.38);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  height: 174px;
+  margin: 10px 10px 0;
+  border-radius: 13px;
+  background: #0a0b0e;
+  border: 1px solid rgba(255, 255, 255, 0.10);
   overflow: hidden;
 }
 
@@ -154,11 +165,10 @@ body[data-wake-ready="true"] .orb-dot {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px;
+  padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(14, 16, 20, 0.48);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 13, 17, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
@@ -171,10 +181,9 @@ body[data-wake-ready="true"] .orb-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--signal);
+  background: var(--sky);
 }
 
-/* Live synchronized reticle inside viewport */
 .reticle {
   position: absolute;
   top: 0;
@@ -182,38 +191,33 @@ body[data-wake-ready="true"] .orb-dot {
   z-index: 5;
   pointer-events: none;
   opacity: 0;
-  transform: translate3d(-40px, -40px, 0);
-  transition: transform 170ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
-  will-change: transform, opacity;
+  transition: left 200ms var(--ease-morph), top 200ms var(--ease-morph), opacity 160ms ease;
 }
 
-.reticle.visible {
-  opacity: 1;
-}
+.reticle.visible { opacity: 1; }
 
 .reticle svg {
   width: 16px;
   height: 16px;
   display: block;
-  fill: var(--signal);
-  stroke: #ffffff;
+  fill: var(--sky);
+  stroke: #0e0f13;
   stroke-width: 1.5;
   stroke-linejoin: round;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
 }
 
-.reticle[data-kind="type"] svg { fill: var(--brass); }
+.reticle[data-kind="type"] svg { fill: #fbbf24; }
 
 .reticle-tag {
   position: absolute;
   top: 14px;
   left: 12px;
-  max-width: 160px;
-  padding: 2px 8px;
+  max-width: 168px;
+  padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(14, 16, 20, 0.65);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(14, 15, 19, 0.90);
+  border: 1px solid rgba(92, 200, 255, 0.42);
   color: #ffffff;
   font-size: 11px;
   white-space: nowrap;
@@ -235,90 +239,67 @@ body[data-wake-ready="true"] .orb-dot {
 
 .vp-ring {
   position: absolute;
-  width: 18px;
-  height: 18px;
-  margin-left: -9px;
-  margin-top: -9px;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  margin-top: -10px;
   border-radius: 50%;
-  border: 1.5px solid var(--signal);
+  border: 1.5px solid var(--sky);
   opacity: 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .vp-ring {
-    animation: vp-ring-out 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  }
+  .vp-ring { animation: vp-ring-out 420ms var(--ease-morph) forwards; }
 }
 
-/* Live caption & reply area */
+/* 2. Clean live status & verified subtitle area */
 .caption-area {
-  flex: 1;
-  min-height: 0;
-  padding: 10px 14px 4px;
+  padding: 12px 16px 4px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  max-height: 92px;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.42);
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
-
-.status-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.phase-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ink-dim);
-  flex: none;
-}
-
-body[data-phase="listening"] .phase-dot { background: #ffffff; }
-body[data-phase="thinking"] .phase-dot,
-body[data-phase="observing"] .phase-dot,
-body[data-phase="type"] .phase-dot { background: var(--brass); }
-body[data-phase="click"] .phase-dot { background: var(--signal); }
-body[data-phase="completed"] .phase-dot { background: var(--sage); }
-body[data-phase="error"] .phase-dot { background: var(--danger); }
 
 .status-text {
   font-size: 11.5px;
-  color: var(--ink-dim);
+  font-weight: 500;
+  color: var(--ink-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+body[data-phase="error"] .status-text { color: #fca5a5; }
+
 .reply-text {
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.52;
   color: var(--ink);
   word-break: break-word;
 }
 
-.reply-text:empty {
-  display: none;
-}
+.reply-text:empty { display: none; }
 
-/* L2 Interactive Safety Approval bar */
+/* 3. L2 Safety approval panel */
 .approval-bar {
-  padding: 10px 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 90, 54, 0.14);
+  margin: 8px 10px 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.28);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .approval-reason {
   font-size: 12px;
   line-height: 1.45;
-  color: #ffffff;
+  color: var(--ink);
 }
 
 .approval-actions {
@@ -329,29 +310,112 @@ body[data-phase="error"] .phase-dot { background: var(--danger); }
 
 .pill-btn {
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.10);
-  color: #ffffff;
-  height: 26px;
-  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  height: 28px;
+  padding: 0 13px;
   border-radius: 999px;
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
+  transition: background-color 140ms ease, transform 120ms ease;
 }
 
-.pill-btn.primary {
-  background: var(--signal);
-  border-color: transparent;
-}
+.pill-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.pill-btn:active { transform: scale(0.95); }
+.pill-btn.primary { background: #dc2626; border-color: transparent; color: #ffffff; }
+.pill-btn.primary:hover { background: #b91c1c; }
 
-/* Unified bottom voice + keyboard command row */
-.input-row {
-  flex: none;
+/* 4. Continuous morph command bar */
+.bar {
   height: 46px;
-  padding: 0 8px 0 9px;
+  padding: 0 9px 0 9px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  user-select: none;
+}
+
+.orb-trigger {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+  display: grid;
+  place-items: center;
+  transition: transform 200ms var(--ease-out);
+}
+
+.orb-trigger:hover { transform: scale(1.08); }
+.orb-trigger:active { transform: scale(0.94); }
+.orb-trigger:focus-visible { outline: 1.5px solid var(--sky); outline-offset: 2px; }
+
+#orb-canvas {
+  width: 28px;
+  height: 28px;
+  display: block;
+  border-radius: 50%;
+}
+
+.standby-label {
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 180ms ease, width 240ms var(--ease-morph);
+}
+
+body:not([data-view="standby"]) .standby-label {
+  display: none;
+}
+
+.active-controls {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  opacity: 0;
+  transform: translateX(6px);
+  transition: opacity 240ms ease 80ms, transform 300ms var(--ease-morph) 60ms;
+}
+
+body[data-view="standby"] .active-controls {
+  display: none;
+}
+
+body:not([data-view="standby"]) .active-controls {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* Reactive 4-bar voice waveform (dances live to microphone amplitude!) */
+.eq-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 16px;
+  padding: 0 3px;
+  flex: none;
+}
+
+.eq-bars[data-active="false"] {
+  display: none;
+}
+
+.eq-bars span {
+  width: 2.5px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--sky);
+  transition: height 75ms ease-out;
 }
 
 .cmd-input {
@@ -360,105 +424,92 @@ body[data-phase="error"] .phase-dot { background: var(--danger); }
   height: 32px;
   border: 0;
   background: transparent;
-  color: #ffffff;
-  caret-color: var(--signal);
+  color: var(--ink);
+  caret-color: var(--sky);
   font: 13px/1.3 var(--font-sans);
   outline: none;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .cmd-input::placeholder {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .ctrl-btn {
-  position: relative;
   appearance: none;
   border: 0;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--ink-dim);
+  color: var(--ink-secondary);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
+  transition: background-color 150ms ease, color 150ms ease, transform 140ms var(--ease-out);
 }
 
 .ctrl-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.11);
+  color: var(--ink);
 }
 
 .ctrl-btn:active {
-  transform: scale(0.93);
+  transform: scale(0.92);
 }
 
 .ctrl-btn:focus-visible {
-  outline: 1.5px solid #ffffff;
+  outline: 1.5px solid var(--sky);
   outline-offset: -1px;
 }
 
 .ctrl-btn svg {
-  width: 15px;
-  height: 15px;
+  width: 14.5px;
+  height: 14.5px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.55;
   stroke-linecap: round;
   stroke-linejoin: round;
-  position: relative;
-  z-index: 2;
 }
 
-.ctrl-btn.mic[data-listening="true"] {
-  background: rgba(255, 90, 54, 0.28);
+#mic-btn[data-listening="true"] {
+  background: var(--sky-soft);
+  color: var(--sky);
+}
+
+.ctrl-btn.stop {
+  background: rgba(239, 68, 68, 0.22);
+  color: #f87171;
+}
+
+.ctrl-btn.stop:hover {
+  background: #dc2626;
   color: #ffffff;
 }
 
-.mic-pulse {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: rgba(255, 90, 54, 0.34);
-  transform: scale(0.8);
-  opacity: 0;
-  transition: transform 90ms ease-out, opacity 120ms ease-out;
-}
-
-.ctrl-btn.mic[data-listening="true"] .mic-pulse {
-  opacity: 1;
-}
-
-.ctrl-btn.danger {
-  background: rgba(255, 90, 54, 0.42);
-  color: #ffffff;
-}
-
-.ctrl-btn.danger svg {
+.ctrl-btn.stop svg {
   fill: currentColor;
   stroke: none;
 }
 
 @keyframes vp-ring-out {
-  0% { transform: scale(0.4); opacity: 0.95; }
-  100% { transform: scale(2.1); opacity: 0; }
+  0% { transform: scale(0.4); opacity: 0.92; }
+  100% { transform: scale(2.15); opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .island, .collapse-wrap, .active-controls, .reticle { transition: opacity 120ms linear; }
   .vp-ring { animation: none; }
-  .reticle { transition: opacity 100ms linear; }
 }
 
 @media (forced-colors: active) {
-  .glass-shell {
+  .island {
     background: Canvas;
     color: CanvasText;
     border-color: CanvasText;
-    backdrop-filter: none;
+    box-shadow: none;
   }
 }

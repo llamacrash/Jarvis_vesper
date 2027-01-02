@@ -9,83 +9,98 @@
   <script src="./capsule.js" defer></script>
 </head>
 <body data-view="standby" data-phase="idle">
-  <main id="shell" class="glass-shell">
-    <!-- Standby minimal pill (116x38) — whisper-quiet, zero black brick -->
-    <button id="standby-pill" class="standby-pill" type="button" aria-label="唤醒 Vesper">
-      <span class="orb-dot" aria-hidden="true"></span>
-      <span class="brand-name">Vesper</span>
-    </button>
+  <div class="stage">
+    <main id="island" class="island" aria-label="Vesper 桌面助手">
+      <div class="sheen-bar" aria-hidden="true"></div>
 
-    <!-- Active Skydive capsule (listening / replying / live operating / approval) -->
-    <div id="active-body" class="active-body" hidden>
-      <!-- Embedded 16:10 live desktop video-stream viewport (shown ONLY while acting) -->
-      <section id="viewport" class="viewport" aria-label="实时操作画面" hidden>
-        <img id="live-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="">
-        <div class="live-chip">
-          <span class="live-dot" aria-hidden="true"></span>
-          <span>LIVE</span>
+      <!-- 1. Smoothly collapsible 16:10 live desktop video-stream viewport -->
+      <div id="viewport-wrap" class="collapse-wrap">
+        <div class="collapse-inner">
+          <section id="viewport" class="viewport" aria-label="实时操作画面">
+            <img id="live-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="">
+            <div class="live-chip">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span>LIVE</span>
+            </div>
+            <div id="reticle" class="reticle" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 3l14.5 6.8-6.1 1.9-2.2 6L4 3z" /></svg>
+              <span id="reticle-tag" class="reticle-tag"></span>
+            </div>
+            <div id="ripple-layer" class="ripple-layer" aria-hidden="true"></div>
+          </section>
         </div>
-        <div id="reticle" class="reticle" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M4 3l14.5 6.8-6.1 1.9-2.2 6L4 3z" /></svg>
-          <span id="reticle-tag" class="reticle-tag"></span>
-        </div>
-        <div id="ripple-layer" class="ripple-layer" aria-hidden="true"></div>
-      </section>
+      </div>
 
-      <!-- Live reply / status subtitle (shown ONLY when text exists) -->
-      <section id="caption-area" class="caption-area" aria-live="polite" hidden>
-        <div id="status-row" class="status-row">
-          <span id="phase-dot" class="phase-dot" aria-hidden="true"></span>
-          <span id="status-text" class="status-text"></span>
+      <!-- 2. Smoothly collapsible live status & verified reply subtitle -->
+      <div id="caption-wrap" class="collapse-wrap">
+        <div class="collapse-inner">
+          <section id="caption-area" class="caption-area" aria-live="polite">
+            <div id="status-text" class="status-text"></div>
+            <div id="reply-text" class="reply-text"></div>
+          </section>
         </div>
-        <div id="reply-text" class="reply-text"></div>
-      </section>
+      </div>
 
-      <!-- L2 High-risk interactive approval bar -->
-      <section id="approval-bar" class="approval-bar" hidden>
-        <div id="approval-reason" class="approval-reason"></div>
-        <div class="approval-actions">
-          <button id="approval-cancel" class="pill-btn" type="button">取消</button>
-          <button id="approval-confirm" class="pill-btn primary" type="button">确认执行</button>
+      <!-- 3. Smoothly collapsible L2 high-risk safety confirmation -->
+      <div id="approval-wrap" class="collapse-wrap">
+        <div class="collapse-inner">
+          <section id="approval-bar" class="approval-bar">
+            <div id="approval-reason" class="approval-reason"></div>
+            <div class="approval-actions">
+              <button id="approval-cancel" class="pill-btn" type="button">取消</button>
+              <button id="approval-confirm" class="pill-btn primary" type="button">确认执行</button>
+            </div>
+          </section>
         </div>
-      </section>
+      </div>
 
-      <!-- Unified Skydive voice + keyboard command row -->
-      <form id="input-row" class="input-row">
-        <button id="mic-btn" class="ctrl-btn mic" type="button" title="切换麦克风收音" aria-label="切换麦克风">
-          <span id="mic-pulse" class="mic-pulse" aria-hidden="true"></span>
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <rect x="5.7" y="2.2" width="4.6" height="7.4" rx="2.3" />
-            <path d="M3.5 7.8a4.5 4.5 0 0 0 9 0M8 12.3V14.2" />
-          </svg>
+      <!-- 4. Unified continuous morph bar: standby pill <-> voice+text command bar -->
+      <form id="bar" class="bar">
+        <button id="orb-trigger" class="orb-trigger" type="button" title="唤醒 / 切换语音 (Alt+Space)" aria-label="唤醒或切换语音">
+          <canvas id="orb-canvas" width="56" height="56" aria-hidden="true"></canvas>
         </button>
 
-        <input
-          id="cmd-input"
-          class="cmd-input"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="说句话，或直接打字回车…"
-          aria-label="对 Vesper 下达指令"
-        >
+        <span id="standby-label" class="standby-label">Vesper</span>
 
-        <button id="stop-btn" class="ctrl-btn danger" type="button" title="立即停止 (Alt+Shift+Esc)" aria-label="停止操作" hidden>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="1.4" /></svg>
-        </button>
+        <div id="active-controls" class="active-controls">
+          <div id="eq-bars" class="eq-bars" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
 
-        <button id="settings-btn" class="ctrl-btn" type="button" title="设置" aria-label="打开设置">
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <circle cx="8" cy="8" r="2.2" />
-            <path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" />
-          </svg>
-        </button>
+          <input
+            id="cmd-input"
+            class="cmd-input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="说句话，或直接输入指令…"
+            aria-label="对 Vesper 下达指令"
+          >
 
-        <button id="sleep-btn" class="ctrl-btn" type="button" title="收起到待机 (Esc)" aria-label="收起到待机">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7m0-7l-7 7" /></svg>
-        </button>
+          <button id="stop-btn" class="ctrl-btn stop" type="button" title="立即停止 (Alt+Shift+Esc)" aria-label="停止操作" hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="1.5" /></svg>
+          </button>
+
+          <button id="mic-btn" class="ctrl-btn" type="button" title="开关语音收音" aria-label="开关语音收音">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="5.7" y="2.2" width="4.6" height="7.4" rx="2.3" />
+              <path d="M3.5 7.8a4.5 4.5 0 0 0 9 0M8 12.3V14.2" />
+            </svg>
+          </button>
+
+          <button id="settings-btn" class="ctrl-btn" type="button" title="设置" aria-label="打开设置">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.1" />
+              <path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.7 3.7l1.1 1.1M11.2 11.2l1.1 1.1M12.3 3.7l-1.1 1.1M4.8 11.2l-1.1 1.1" />
+            </svg>
+          </button>
+
+          <button id="sleep-btn" class="ctrl-btn" type="button" title="收起到待机 (Esc)" aria-label="收起到待机">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.8 4.8l6.4 6.4m0-6.4l-6.4 6.4" /></svg>
+          </button>
+        </div>
       </form>
-    </div>
-  </main>
+    </main>
+  </div>
 </body>
 </html>
