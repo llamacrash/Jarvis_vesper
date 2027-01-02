@@ -423,3 +423,99 @@ test('delegated voice turn rescues a router chat drop so no silent black hole oc
   assert.equal(speech.length, 1)
   assert.match(speech[0].text.text, /已经帮你继续搜索了/)
 })
+
+test('final transcript revision while async semantic router is in flight executes the complete command instead of dropping it', { timeout: 2000 }, async t => {
+  const port = new EventEmitter()
+  const executed = []
+  const routedTexts = []
+  const settled = Promise.withResolvers()
+  port.postMessage = message => {
+    if (message.type !== 'pixel-request') return
+    executed.push(message.action)
+    queueMicrotask(() => port.emit('message', { data: { ...message, type: 'pixel-reply', value: { ok: true } } }))
+  }
+  const slowRoute = Promise.withResolvers()
+  const create = createSkydiveInteractionFactory({
+    port, enabled: true, env: {},
+    vesperBrain: {
+      isPureChat: () => false,
+      contextMemory: { recordAction() {}, resolveFollowUp: () => null, latestWindow: () => null },
+      async routeIntent(text) {
+        routedTexts.push(text)
+        if (text === '打开An') return slowRoute.promise
+        return { track: 'gui_skydive', source: 'llm_router' }
+      },
+    },
+    createModel: () => async () => ({ op: 'done', text: 'fallback' }),
+  })
+  const interaction = create({
+    clientType: 'desktop', provider: audio, ownerId: 'desktop', sessionId: 's',
+    logger: { info() {}, warn() {} },
+    canSubmit: () => true, modeChanged() {}, async appendContext() {},
+    async requestSpeech() { return { completed: true } },
+    onError() {}, onSettled: settled.resolve,
+  })
+  t.after(() => interaction.close('disconnect'))
+  const turnId = 'turn-anthropic-race'
+  interaction.onSpeechStarted({ turnId })
+  // Partial stream triggers slow async routeIntent
+  interaction.onInput({ type: 'transcript.delta', role: 'user', content: '打开An', turnId })
+  interaction.onSpeechStopped({ turnId })
+  // 89ms later, complete final arrives BEFORE slowRoute resolves!
+  interaction.onInput({ type: 'transcript.final', role: 'user', content: '打开Anthropic。', turnId })
+  slowRoute.resolve({ track: 'gui_skydive' })
+  await settled.promise
+  assert.deepEqual(routedTexts, ['打开An'])
+  assert.equal(executed.length, 1)
+  assert.equal(executed[0].op, 'open_url')
+  assert.equal(executed[0].url, 'https://www.anthropic.com')
+})
+
+test('final transcript revision while async router is in flight re-routes full Skydive instruction cleanly', { timeout: 2000 }, async t => {
+  const port = new EventEmitter()
+  const seenInstructions = []
+  const settled = Promise.withResolvers()
+  port.postMessage = message => {
+    if (message.type !== 'pixel-request') return
+    const reply = message.action.op === 'frame'
+      ? { value: { width: 100, height: 100, data: 'fake' } }
+      : { value: { ok: true } }
+    queueMicrotask(() => port.emit('message', { data: { ...message, type: 'pixel-reply', ...reply } }))
+  }
+  const slowFirst = Promise.withResolvers()
+  const create = createSkydiveInteractionFactory({
+    port, enabled: true, env: {},
+    vesperBrain: {
+      isPureChat: () => false,
+      contextMemory: { recordAction() {}, resolveFollowUp: () => null, latestWindow: () => null },
+      async routeIntent(text) {
+        if (text === '去我的系统托盘') return slowFirst.promise
+        return { track: 'gui_skydive', source: 'llm_router' }
+      },
+    },
+    createModel: () => async ({ role, periodic, history }) => {
+      if (periodic) return { op: 'progress' }
+      if (role === 'fast') {
+        seenInstructions.push(history.at(-1).user)
+        return { op: 'done', text: '已在系统托盘打开 QQ。' }
+      }
+      return { op: 'report', outcome: 'completed', text: '已在系统托盘打开 QQ。' }
+    },
+  })
+  const interaction = create({
+    clientType: 'desktop', provider: audio, ownerId: 'desktop', sessionId: 's',
+    logger: { info() {}, warn() {} },
+    canSubmit: () => true, modeChanged() {}, async appendContext() {},
+    async requestSpeech() { return { completed: true } },
+    onError() {}, onSettled: settled.resolve,
+  })
+  t.after(() => interaction.close('disconnect'))
+  const turnId = 'turn-tray-qq-race'
+  interaction.onSpeechStarted({ turnId })
+  interaction.onInput({ type: 'transcript.delta', role: 'user', content: '去我的系统托盘', turnId })
+  interaction.onSpeechStopped({ turnId })
+  interaction.onInput({ type: 'transcript.final', role: 'user', content: '去我的系统托盘里面打开QQ。', turnId })
+  slowFirst.resolve({ track: 'gui_skydive' })
+  await settled.promise
+  assert.deepEqual(seenInstructions, ['去我的系统托盘里面打开QQ。'])
+})

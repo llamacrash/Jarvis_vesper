@@ -796,6 +796,15 @@ def find_start_menu_shortcut(query):
     return None
 
 
+def _try_focus_after_launch(query, wait_sec=0.18):
+    try:
+        if wait_sec > 0:
+            time.sleep(wait_sec)
+        focus_matching_window(query=query)
+    except Exception:
+        pass
+
+
 def open_windows_app(app_name):
     raw = str(app_name or "").strip()
     if not raw:
@@ -806,28 +815,34 @@ def open_windows_app(app_name):
     for cand in candidates:
         if cand.endswith(":"):
             os.startfile(cand)
+            _try_focus_after_launch(raw, 0.2)
             return {"ok": True, "app": raw, "launched": cand}
         if os.path.exists(cand):
             subprocess.Popen([cand], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+            _try_focus_after_launch(os.path.splitext(os.path.basename(cand))[0], 0.22)
             return {"ok": True, "app": raw, "launched": cand}
         resolved = shutil.which(cand)
         if resolved:
             subprocess.Popen([resolved], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+            _try_focus_after_launch(os.path.splitext(os.path.basename(resolved))[0], 0.22)
             return {"ok": True, "app": raw, "launched": resolved}
         reg_path = find_app_in_registry(cand)
         if reg_path:
             subprocess.Popen([reg_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+            _try_focus_after_launch(os.path.splitext(os.path.basename(reg_path))[0], 0.22)
             return {"ok": True, "app": raw, "launched": reg_path}
 
     shortcut = find_start_menu_shortcut(raw)
     if shortcut:
         os.startfile(shortcut)
+        _try_focus_after_launch(raw, 0.25)
         return {"ok": True, "app": raw, "launched": shortcut}
 
     # Final safe attempt via os.startfile if executable name has no shell metacharacters
     if re.fullmatch(r"[A-Za-z0-9._ -]{1,64}", raw):
         try:
             os.startfile(raw)
+            _try_focus_after_launch(raw, 0.25)
             return {"ok": True, "app": raw, "launched": raw}
         except OSError:
             pass
@@ -846,6 +861,7 @@ def open_windows_url(url):
     ):
         if os.path.exists(browser_exe):
             subprocess.Popen([browser_exe, u], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+            _try_focus_after_launch(os.path.splitext(os.path.basename(browser_exe))[0], 0.22)
             return {"ok": True, "url": u, "browser": os.path.basename(browser_exe)}
     os.startfile(u)
     return {"ok": True, "url": u, "browser": "default"}

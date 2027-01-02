@@ -25,6 +25,12 @@ function isProgressQuery(text) {
 
 const FAST_SITES = [
   [/哔哩哔哩|b\s*站|逼站|必站|避站|比站|bilibili/iu, 'B站', 'https://www.bilibili.com', q => `https://search.bilibili.com/all?keyword=${encodeURIComponent(q)}`],
+  [/anthropic/iu, 'Anthropic', 'https://www.anthropic.com', q => `https://cn.bing.com/search?q=${encodeURIComponent('Anthropic ' + q)}&ensearch=0`],
+  [/\bclaude\b/iu, 'Claude', 'https://claude.ai', q => `https://cn.bing.com/search?q=${encodeURIComponent('Claude ' + q)}&ensearch=0`],
+  [/deepseek|深度求索/iu, 'DeepSeek', 'https://chat.deepseek.com', q => `https://cn.bing.com/search?q=${encodeURIComponent('DeepSeek ' + q)}&ensearch=0`],
+  [/chatgpt|openai/iu, 'ChatGPT', 'https://chatgpt.com', q => `https://cn.bing.com/search?q=${encodeURIComponent('OpenAI ' + q)}&ensearch=0`],
+  [/\bcursor\b/iu, 'Cursor', 'https://www.cursor.com', q => `https://cn.bing.com/search?q=${encodeURIComponent('Cursor ' + q)}&ensearch=0`],
+  [/\bgemini\b/iu, 'Gemini', 'https://gemini.google.com', q => `https://cn.bing.com/search?q=${encodeURIComponent('Gemini ' + q)}&ensearch=0`],
   [/百度/iu, '百度', 'https://www.baidu.com', q => `https://www.baidu.com/s?wd=${encodeURIComponent(q)}`],
   [/必应|bing/iu, '必应', 'https://cn.bing.com', q => `https://cn.bing.com/search?q=${encodeURIComponent(q)}`],
   [/知乎/iu, '知乎', 'https://www.zhihu.com', q => `https://www.zhihu.com/search?type=content&q=${encodeURIComponent(q)}`],
@@ -506,34 +512,48 @@ export class SkydiveInteraction {
     }
     const revision = Boolean(turn.sent)
     const delegatedByVoice = this.delegatedTurns.has(turnId)
-    const pendingFollowUp = !revision && this.vesperBrain?.contextMemory?.resolveFollowUp?.(text)
+    // CRITICAL: If a turn was still in 'routing' (partial stream text waiting on async routeIntent)
+    // or previously ignored as chat, a TRANSCRIPT_FINAL revision MUST re-run the full routing
+    // pipeline on the complete final text — NEVER fall through to a no-op `this.agent?.steer()`!
+    const alreadyInSkydive = revision && turn.state === 'skydive'
+    if (alreadyInSkydive) {
+      turn.sent = text
+      this.agent?.steer(text, { turnId })
+      return
+    }
+
+    const pendingFollowUp = this.vesperBrain?.contextMemory?.resolveFollowUp?.(text)
     if (!delegatedByVoice && !pendingFollowUp && !this.agent?.running && this.vesperBrain?.isPureChat?.(text)) {
       this.droppedChatTurn = { turnId, text, turn }
+      turn.state = null
       this.logger.info('computer_use.pure_chat_ignored', { turnId })
       return
     }
-    const fastIntent = !revision && this.vesperBrain ? matchVesperFastPath(text) : (revision && turn.fastPathKey ? matchVesperFastPath(text) : null)
+    const fastIntent = this.vesperBrain ? matchVesperFastPath(text) : null
     // If an identical fast-path is already running for this turn, don't invalidate turn.sent on minor ASR final edits!
-    if (revision && turn.fastPathKey && fastIntent && fastIntentKey(fastIntent) === turn.fastPathKey) {
+    if (revision && turn.state === 'fast_path' && turn.fastPathKey && fastIntent && fastIntentKey(fastIntent) === turn.fastPathKey) {
       this.logger.info('computer_use.fast_path_revision_kept', { turnId, kind: fastIntent.kind })
       return
     }
     this.droppedChatTurn = null
     turn.sent = text
-    if (!revision && this.vesperBrain) {
+    if (this.vesperBrain) {
       if (pendingFollowUp) {
+        turn.state = 'fast_path'
         turn.fastPathKey = fastIntentKey(pendingFollowUp)
         this.logger.info('computer_use.memory_followup', { turnId, kind: pendingFollowUp.kind })
         this.#runFastPath(pendingFollowUp, turnId)
         return
       }
       if (fastIntent) {
+        turn.state = 'fast_path'
         turn.fastPathKey = fastIntentKey(fastIntent)
         this.logger.info('computer_use.fast_path', { turnId, kind: fastIntent.kind })
         this.#runFastPath(fastIntent, turnId)
         return
       }
       if (typeof this.vesperBrain.routeIntent === 'function') {
+        turn.state = 'routing'
         const generation = this.generation
         const stillValid = () => this.active && generation === this.generation && this.canSubmit(false) && this.turn === turn && turn.sent === text
         void this.vesperBrain.routeIntent(text, {
@@ -544,26 +564,32 @@ export class SkydiveInteraction {
             // If the voice frontend called `delegated` (stayed silent), NEVER drop into a silent black hole!
             if (this.delegatedTurns.has(turnId)) {
               this.logger.info('computer_use.delegated_overrides_chat', { turnId })
+              turn.state = 'skydive'
               this.#submitToSkydive(text, turnId)
               return
             }
+            turn.state = null
             this.droppedChatTurn = { turnId, text, turn }
             this.logger.info('computer_use.router_chat_ignored', { turnId })
             return
           }
           if (!decision || decision.track === 'gui_skydive') {
+            turn.state = 'skydive'
             this.#submitToSkydive(text, turnId)
             return
           }
           if (decision.track === 'os_tool') {
+            turn.state = 'fast_path'
             this.#runFastPath({ kind: 'os_tool', tool: decision.tool, args: decision.args || {} }, turnId)
             return
           }
           if (decision.track === 'os_code') {
+            turn.state = 'fast_path'
             this.#runFastPath({ kind: 'os_code', goal: decision.goal || text }, turnId)
             return
           }
           if (decision.track === 'browser_research') {
+            turn.state = 'fast_path'
             this.#runFastPath({
               kind: 'browser_research',
               topic: decision.topic || text,
@@ -573,20 +599,27 @@ export class SkydiveInteraction {
             return
           }
           if (decision.track === 'browser_interact' && typeof this.vesperBrain.runBrowserInteract === 'function') {
+            turn.state = 'fast_path'
             this.#runFastPath({ kind: 'browser_interact', goal: decision.goal || text, url: decision.url || null }, turnId)
             return
           }
           if (decision.track === 'open_app' && decision.app) {
+            turn.state = 'fast_path'
             this.#runFastPath({ kind: 'open_app', app: decision.app, label: decision.app }, turnId)
             return
           }
           if (decision.track === 'open_url' && decision.url) {
+            turn.state = 'fast_path'
             this.#runFastPath({ kind: 'open_url', url: decision.url, label: decision.label || decision.url }, turnId)
             return
           }
+          turn.state = 'skydive'
           this.#submitToSkydive(text, turnId)
         }).catch(() => {
-          if (stillValid()) this.#submitToSkydive(text, turnId)
+          if (stillValid()) {
+            turn.state = 'skydive'
+            this.#submitToSkydive(text, turnId)
+          }
         })
         return
       }
@@ -596,6 +629,7 @@ export class SkydiveInteraction {
       this.agent?.steer(text, { turnId })
       return
     }
+    turn.state = 'skydive'
     this.#submitToSkydive(text, turnId)
   }
 
