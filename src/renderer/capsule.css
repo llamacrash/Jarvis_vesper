@@ -1,4 +1,10 @@
-/* Registered custom properties for smooth pointer-tracking rim spotlight (Modern Web Guidance) */
+/* Registered properties for smooth aurora prism rotation & cursor spotlight */
+@property --aurora-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
 @property --spot-opacity {
   syntax: "<number>";
   inherits: true;
@@ -14,12 +20,13 @@
 :root {
   color-scheme: dark;
   --in-oklab: ;
-  /* Machined Obsidian Lens palette — rich anodized dark surface, razor-clean on white & dark desktops */
   --ink: #f5f7fa;
   --ink-secondary: #9aa3b2;
   --ink-muted: #7e8796;
   --sky: #5cc8ff;
   --sky-bright: #9ce0ff;
+  --indigo: #818cf8;
+  --violet: #c084fc;
   --sky-soft: rgba(92, 200, 255, 0.16);
   --stop: #ef4444;
   --font-sans: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
@@ -31,18 +38,11 @@
 }
 
 @supports (background: linear-gradient(in oklab, white, black)) {
-  :root {
-    --in-oklab: in oklab;
-  }
+  :root { --in-oklab: in oklab; }
 }
 
-* {
-  box-sizing: border-box;
-}
-
-[hidden] {
-  display: none !important;
-}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 ::selection {
   background: rgba(92, 200, 255, 0.30);
@@ -58,7 +58,7 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* 56px bottom & 62px side transparent runway: physically tight shadow reaches 0.00 alpha well before window bounds */
+/* 56px bottom & 56px side runway: magnetic pull + tight physical shadow NEVER clip */
 .stage {
   width: 100%;
   height: 100%;
@@ -68,23 +68,23 @@ html, body {
   justify-content: flex-end;
   align-items: center;
   background: transparent;
+  perspective: 960px;
 }
 
-/* Single morphing Machined Obsidian Dynamic-Island capsule */
+/* Single morphing Aurora-Prism Machined Obsidian capsule with real JS spring pull + 3D micro-tilt */
 .island {
   position: relative;
   width: 112px;
   border-radius: 23px;
-  /* Rich anodized obsidian gradient — eliminates washed-out gray PNG sticker look on white pages */
-  background: linear-gradient(180deg var(--in-oklab), rgba(22, 25, 33, 0.96) 0%, rgba(11, 13, 18, 0.97) 58%, rgba(8, 10, 14, 0.98) 100%);
-  /* Crisp 0.5px cool-slate keyline + ultra-clean Apple Dynamic Island physical elevation (zero muddy sticker haze!) */
+  background: linear-gradient(180deg var(--in-oklab), rgba(22, 25, 34, 0.965) 0%, rgba(11, 13, 19, 0.975) 56%, rgba(7, 9, 14, 0.985) 100%);
+  /* Tight Apple-grade obsidian elevation — razor-clean on white pages, zero muddy sticker smog */
   box-shadow:
     0 0 0 0.5px rgba(10, 14, 24, 0.24),
     0 1px 2px rgba(10, 14, 24, 0.18),
     0 4px 10px -2px rgba(10, 14, 24, 0.14),
     0 10px 22px -6px rgba(10, 14, 24, 0.10),
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.52),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.54),
     inset 0 0 0 1px rgba(255, 255, 255, 0.055);
   color: var(--ink);
   overflow: hidden;
@@ -93,45 +93,51 @@ html, body {
   --mx: 50%;
   --my: 50%;
   --spot-opacity: 0;
-  --spot-radius: 96px;
+  --spot-radius: 100px;
+  --pull-x: 0px;
+  --pull-y: 0px;
+  --tilt-x: 0deg;
+  --tilt-y: 0deg;
+  --scale: 1;
+  transform: translate3d(var(--pull-x), var(--pull-y), 0) rotateX(var(--tilt-x)) rotateY(var(--tilt-y)) scale(var(--scale));
+  transform-style: preserve-3d;
   transition:
-    width 360ms var(--ease-morph),
+    width 380ms var(--ease-morph),
     border-radius 340ms var(--ease-morph),
     box-shadow 260ms var(--ease-out),
-    transform 240ms var(--ease-out),
     --spot-opacity 220ms ease,
     --spot-radius 280ms var(--ease-out);
+  transition-timing-function: linear(0, 0.34 11%, 0.86 28%, 1.035 50%, 0.992 74%, 1), var(--ease-morph), var(--ease-out), ease, var(--ease-out);
   isolation: isolate;
 }
 
 .island:hover {
   --spot-opacity: 1;
-  --spot-radius: 132px;
+  --spot-radius: 138px;
 }
 
-/* Hovering standby subtly expands to whisper Alt+Space shortcut — zero clutter at rest */
+/* Hovering standby elongates with elastic spring to reveal Alt+Space keycap */
 body[data-view="standby"] .island:hover {
-  width: 182px;
-  transform: translateY(-1.5px);
+  width: 184px;
   box-shadow:
     0 0 0 0.5px rgba(10, 14, 24, 0.28),
     0 2px 4px rgba(10, 14, 24, 0.18),
-    0 6px 14px -3px rgba(10, 14, 24, 0.16),
+    0 7px 15px -3px rgba(10, 14, 24, 0.16),
     0 14px 26px -8px rgba(10, 14, 24, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.54),
     inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 .island.dragging {
   cursor: grabbing;
-  transform: scale(1.018);
+  --scale: 1.022;
   box-shadow:
     0 0 0 0.5px rgba(10, 14, 24, 0.30),
     0 4px 8px rgba(10, 14, 24, 0.20),
-    0 12px 24px -4px rgba(10, 14, 24, 0.20),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+    0 14px 26px -5px rgba(10, 14, 24, 0.20),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.10);
 }
 
 body[data-view="active"] .island,
@@ -140,32 +146,91 @@ body[data-view="live"] .island {
   border-radius: 22px;
 }
 
-/* Interactive chamfered edge specular spotlight following cursor (CSS Mask border-only!) */
+/* Precision 1.25px inlaid rotating Aurora-Neon Perimeter Prism (strictly border-masked — zero outer haze!) */
+.aurora-border {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  pointer-events: none;
+  z-index: 8;
+  opacity: 0;
+  background: conic-gradient(
+    from var(--aurora-angle),
+    transparent 0deg,
+    rgba(92, 200, 255, 0.88) 52deg,
+    rgba(129, 140, 248, 0.82) 110deg,
+    rgba(192, 132, 252, 0.78) 156deg,
+    transparent 215deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  transition: opacity 280ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .aurora-border {
+    animation: aurora-spin 4.8s linear infinite;
+  }
+  body[data-phase="thinking"] .aurora-border,
+  body[data-phase="observing"] .aurora-border {
+    animation-duration: 2.2s;
+  }
+}
+
+body[data-view="standby"] .island:hover .aurora-border { opacity: 0.72; }
+body[data-phase="listening"] .aurora-border { opacity: 0.78; }
+body[data-phase="thinking"] .aurora-border,
+body[data-phase="observing"] .aurora-border,
+body[data-phase="click"] .aurora-border { opacity: 1; }
+
+body[data-phase="type"] .aurora-border {
+  opacity: 0.92;
+  background: conic-gradient(
+    from var(--aurora-angle),
+    transparent 0deg,
+    rgba(251, 191, 36, 0.92) 60deg,
+    rgba(249, 115, 22, 0.78) 130deg,
+    transparent 210deg
+  );
+}
+
+body[data-phase="error"] .aurora-border {
+  opacity: 0.95;
+  background: conic-gradient(
+    from var(--aurora-angle),
+    transparent 0deg,
+    rgba(248, 113, 113, 0.95) 70deg,
+    rgba(239, 68, 68, 0.70) 140deg,
+    transparent 220deg
+  );
+}
+
+/* Interactive prismatic cursor-tracking bevel highlight */
 .rim-spotlight {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   padding: 1px;
   pointer-events: none;
-  z-index: 8;
+  z-index: 9;
   opacity: var(--spot-opacity, 0);
   background: radial-gradient(
-    circle var(--spot-radius, 110px) at var(--mx, 50%) var(--my, 50%),
-    rgba(156, 224, 255, 0.65) 0%,
-    rgba(255, 255, 255, 0.24) 38%,
+    circle var(--spot-radius, 115px) at var(--mx, 50%) var(--my, 50%),
+    rgba(186, 234, 255, 0.80) 0%,
+    rgba(167, 139, 250, 0.34) 38%,
     transparent 74%
   );
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
 }
 
-/* Subtle internal brushed sheen synced to cursor */
+/* Subtle internal prismatic foil shimmer following pointer */
 .island::after {
   content: "";
   position: absolute;
@@ -173,15 +238,16 @@ body[data-view="live"] .island {
   border-radius: inherit;
   pointer-events: none;
   z-index: 1;
-  opacity: calc(var(--spot-opacity, 0) * 0.55);
+  opacity: calc(var(--spot-opacity, 0) * 0.65);
   background: radial-gradient(
-    circle 150px at var(--mx, 50%) var(--my, 50%),
-    rgba(156, 224, 255, 0.07) 0%,
-    transparent 65%
+    circle 155px at var(--mx, 50%) var(--my, 50%),
+    rgba(92, 200, 255, 0.085) 0%,
+    rgba(167, 139, 250, 0.045) 36%,
+    transparent 68%
   );
 }
 
-/* Single crisp wake light sweep radiating from the orb on activation */
+/* Optical wake / submit light sweep */
 .wake-sweep {
   position: absolute;
   inset: 0;
@@ -192,9 +258,9 @@ body[data-view="live"] .island {
   background: linear-gradient(
     105deg,
     transparent 0%,
-    rgba(156, 224, 255, 0.08) 38%,
-    rgba(156, 224, 255, 0.22) 50%,
-    rgba(156, 224, 255, 0.06) 62%,
+    rgba(92, 200, 255, 0.10) 34%,
+    rgba(196, 181, 253, 0.24) 50%,
+    rgba(92, 200, 255, 0.08) 66%,
     transparent 100%
   );
   transform: translateX(-110%);
@@ -206,6 +272,33 @@ body[data-view="live"] .island {
   }
 }
 
+/* Pointer-origin click shockwave ripple layer */
+.click-ripples {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.click-wave {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(156, 224, 255, 0.42) 0%, rgba(167, 139, 250, 0.18) 48%, transparent 72%);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .click-wave {
+    animation: click-wave-out 540ms var(--ease-out) forwards;
+  }
+}
+
 /* Crisp top optical specular hairline when thinking/observing */
 .sheen-bar {
   position: absolute;
@@ -213,17 +306,15 @@ body[data-view="live"] .island {
   left: 16%;
   right: 16%;
   height: 1.5px;
-  background: linear-gradient(90deg, transparent, rgba(125, 211, 252, 0.85), transparent);
+  background: linear-gradient(90deg, transparent, rgba(125, 211, 252, 0.9), rgba(192, 132, 252, 0.72), transparent);
   opacity: 0;
   transition: opacity 220ms ease;
   pointer-events: none;
-  z-index: 9;
+  z-index: 10;
 }
 
 body[data-phase="thinking"] .sheen-bar,
-body[data-phase="observing"] .sheen-bar {
-  opacity: 1;
-}
+body[data-phase="observing"] .sheen-bar { opacity: 1; }
 
 /* Continuous 60fps collapse wrapper */
 .collapse-wrap {
@@ -247,7 +338,7 @@ body[data-phase="observing"] .sheen-bar {
   min-height: 0;
 }
 
-/* 1. Embedded 16:10 live desktop video-stream viewport with optical viewfinder ticks */
+/* 1. Embedded 16:10 live desktop viewport */
 .viewport {
   position: relative;
   height: 174px;
@@ -267,21 +358,20 @@ body[data-phase="observing"] .sheen-bar {
   pointer-events: none;
 }
 
-/* Subtle 4-corner precision viewfinder brackets */
 .vf-corners {
   position: absolute;
   inset: 5px;
   pointer-events: none;
   z-index: 3;
   background:
-    linear-gradient(to right, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 0 0 / 7px 7px no-repeat,
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 0 0 / 7px 7px no-repeat,
-    linear-gradient(to left, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 100% 0 / 7px 7px no-repeat,
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 100% 0 / 7px 7px no-repeat,
-    linear-gradient(to right, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 0 100% / 7px 7px no-repeat,
-    linear-gradient(to top, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 0 100% / 7px 7px no-repeat,
-    linear-gradient(to left, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 100% 100% / 7px 7px no-repeat,
-    linear-gradient(to top, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.5px) 100% 100% / 7px 7px no-repeat;
+    linear-gradient(to right, rgba(156, 224, 255, 0.34) 1.5px, transparent 1.5px) 0 0 / 7px 7px no-repeat,
+    linear-gradient(to bottom, rgba(156, 224, 255, 0.34) 1.5px, transparent 1.5px) 0 0 / 7px 7px no-repeat,
+    linear-gradient(to left, rgba(156, 224, 255, 0.34) 1.5px, transparent 1.5px) 100% 0 / 7px 7px no-repeat,
+    linear-gradient(to bottom, rgba(156, 224, 255, 0.34) 1.5px, transparent 1.5px) 100% 0 / 7px 7px no-repeat,
+    linear-gradient(to right, rgba(156, 224, 255, 0.34) 1.5px, transparent 1.5px) 0 100% / 7px 7px no-repeat,
+    linear-gradient(to top, rgba(156, 224, 255, 0.34) 1.5px, transparent 1.5px) 0 100% / 7px 7px no-repeat,
+    linear-gradient(to left, rgba(156, 224, 255, 0.34) 1.5px, transparent 1.5px) 100% 100% / 7px 7px no-repeat,
+    linear-gradient(to top, rgba(156, 224, 255, 0.34) 1.5px, transparent 1.5px) 100% 100% / 7px 7px no-repeat;
 }
 
 .live-chip {
@@ -294,8 +384,8 @@ body[data-phase="observing"] .sheen-bar {
   gap: 5px;
   padding: 2.5px 8px;
   border-radius: 999px;
-  background: rgba(8, 10, 14, 0.80);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 10, 14, 0.82);
+  border: 1px solid rgba(92, 200, 255, 0.24);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
@@ -309,6 +399,7 @@ body[data-phase="observing"] .sheen-bar {
   height: 6px;
   border-radius: 50%;
   background: var(--sky);
+  box-shadow: 0 0 6px rgba(92, 200, 255, 0.85);
 }
 
 .reticle {
@@ -331,7 +422,7 @@ body[data-phase="observing"] .sheen-bar {
   stroke: #080a0e;
   stroke-width: 1.5;
   stroke-linejoin: round;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+  filter: drop-shadow(0 2px 5px rgba(92, 200, 255, 0.45));
 }
 
 .reticle[data-kind="type"] svg { fill: #fbbf24; }
@@ -344,7 +435,7 @@ body[data-phase="observing"] .sheen-bar {
   padding: 2.5px 8px;
   border-radius: 999px;
   background: rgba(8, 10, 14, 0.92);
-  border: 1px solid rgba(92, 200, 255, 0.42);
+  border: 1px solid rgba(92, 200, 255, 0.44);
   color: #f5f7fa;
   font-size: 11px;
   white-space: nowrap;
@@ -379,7 +470,7 @@ body[data-phase="observing"] .sheen-bar {
   .vp-ring { animation: vp-ring-out 420ms var(--ease-morph) forwards; }
 }
 
-/* 2. Clean live status & verified subtitle area */
+/* 2. Caption & live telemetry */
 .caption-area {
   padding: 11px 15px 4px;
   display: flex;
@@ -414,7 +505,7 @@ body[data-phase="observing"] .sheen-bar {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--sky-bright);
-  opacity: 0.88;
+  opacity: 0.9;
 }
 
 body[data-phase="error"] .status-text { color: #fca5a5; }
@@ -429,9 +520,7 @@ body[data-phase="error"] .status-text { color: #fca5a5; }
 .reply-text:empty { display: none; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .reply-text.fresh {
-    animation: text-settle 240ms var(--ease-out) both;
-  }
+  .reply-text.fresh { animation: text-settle 240ms var(--ease-out) both; }
 }
 
 /* 3. L2 Safety approval panel */
@@ -446,17 +535,8 @@ body[data-phase="error"] .status-text { color: #fca5a5; }
   gap: 9px;
 }
 
-.approval-reason {
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ink);
-}
-
-.approval-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
+.approval-reason { font-size: 12px; line-height: 1.45; color: var(--ink); }
+.approval-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 .pill-btn {
   appearance: none;
@@ -489,6 +569,14 @@ body[data-phase="error"] .status-text { color: #fca5a5; }
   user-select: none;
 }
 
+/* Magnetic micro-pull for buttons inside capsule */
+.mag-btn {
+  --bx: 0px;
+  --by: 0px;
+  --bs: 1;
+  transform: translate3d(var(--bx), var(--by), 0) scale(var(--bs));
+}
+
 .orb-trigger {
   appearance: none;
   border: 0;
@@ -501,11 +589,10 @@ body[data-phase="error"] .status-text { color: #fca5a5; }
   flex: none;
   display: grid;
   place-items: center;
-  transition: transform 200ms var(--ease-out);
 }
 
-.orb-trigger:hover { transform: scale(1.07); }
-.orb-trigger:active { transform: scale(0.94); }
+.orb-trigger:hover { --bs: 1.09; }
+.orb-trigger:active { --bs: 0.93; }
 .orb-trigger:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
 
 #orb-canvas {
@@ -523,9 +610,7 @@ body[data-phase="error"] .status-text { color: #fca5a5; }
   cursor: pointer;
 }
 
-body:not([data-view="standby"]) .standby-cluster {
-  display: none;
-}
+body:not([data-view="standby"]) .standby-cluster { display: none; }
 
 .standby-label {
   font-size: 13.5px;
@@ -538,14 +623,14 @@ body:not([data-view="standby"]) .standby-cluster {
 .standby-hint {
   padding: 2px 6px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(92, 200, 255, 0.10);
+  border: 1px solid rgba(156, 224, 255, 0.22);
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--ink-secondary);
+  color: var(--sky-bright);
   white-space: nowrap;
   opacity: 0;
-  transform: translateX(-4px);
+  transform: translateX(-5px);
   transition: opacity 200ms ease 40ms, transform 260ms var(--ease-out) 30ms;
 }
 
@@ -563,19 +648,13 @@ body[data-view="standby"] .island:hover .standby-hint {
   white-space: nowrap;
   opacity: 0;
   transform: translateX(8px);
-  transition: opacity 180ms ease 140ms, transform 260ms var(--ease-morph) 110ms;
+  transition: opacity 180ms ease 130ms, transform 260ms var(--ease-morph) 100ms;
 }
 
-body[data-view="standby"] .active-controls {
-  display: none;
-}
+body[data-view="standby"] .active-controls { display: none; }
+body:not([data-view="standby"]) .active-controls { opacity: 1; transform: translateX(0); }
 
-body:not([data-view="standby"]) .active-controls {
-  opacity: 1;
-  transform: translateX(0);
-}
-
-/* Reactive 7-bar mirrored micro voice spectrum (dances live to microphone RMS!) */
+/* Reactive 7-bar mirrored aurora voice spectrum */
 .eq-bars {
   display: inline-flex;
   align-items: center;
@@ -585,15 +664,13 @@ body:not([data-view="standby"]) .active-controls {
   flex: none;
 }
 
-.eq-bars[data-active="false"] {
-  display: none;
-}
+.eq-bars[data-active="false"] { display: none; }
 
 .eq-bars span {
   width: 2px;
   height: 4px;
   border-radius: 999px;
-  background: var(--sky);
+  background: linear-gradient(180deg var(--in-oklab), var(--sky-bright) 0%, var(--indigo) 100%);
   transition: height 65ms ease-out;
 }
 
@@ -609,13 +686,7 @@ body:not([data-view="standby"]) .active-controls {
   outline: none;
 }
 
-.cmd-input::placeholder {
-  color: var(--ink-muted);
-}
-
-.cmd-input:focus-visible {
-  outline: none;
-}
+.cmd-input::placeholder { color: var(--ink-muted); }
 
 .ctrl-btn {
   appearance: none;
@@ -631,22 +702,16 @@ body:not([data-view="standby"]) .active-controls {
   align-items: center;
   justify-content: center;
   flex: none;
-  transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--ease-out);
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .ctrl-btn:hover {
-  background: rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.11);
   color: var(--ink);
 }
 
-.ctrl-btn:active {
-  transform: scale(0.92);
-}
-
-.ctrl-btn:focus-visible {
-  outline: 2px solid var(--sky);
-  outline-offset: -1px;
-}
+.ctrl-btn:active { --bs: 0.9; }
+.ctrl-btn:focus-visible { outline: 2px solid var(--sky); outline-offset: -1px; }
 
 .ctrl-btn svg {
   width: 14.5px;
@@ -661,6 +726,7 @@ body:not([data-view="standby"]) .active-controls {
 #mic-btn[data-listening="true"] {
   background: var(--sky-soft);
   color: var(--sky-bright);
+  box-shadow: inset 0 0 0 1px rgba(92, 200, 255, 0.30);
 }
 
 .ctrl-btn.stop {
@@ -668,19 +734,21 @@ body:not([data-view="standby"]) .active-controls {
   color: #f87171;
 }
 
-.ctrl-btn.stop:hover {
-  background: #dc2626;
-  color: #ffffff;
-}
+.ctrl-btn.stop:hover { background: #dc2626; color: #ffffff; }
+.ctrl-btn.stop svg { fill: currentColor; stroke: none; }
 
-.ctrl-btn.stop svg {
-  fill: currentColor;
-  stroke: none;
+@keyframes aurora-spin {
+  to { --aurora-angle: 360deg; }
 }
 
 @keyframes wake-sweep-run {
-  0% { opacity: 0.9; transform: translateX(-110%); }
+  0% { opacity: 0.95; transform: translateX(-110%); }
   100% { opacity: 0; transform: translateX(115%); }
+}
+
+@keyframes click-wave-out {
+  0% { transform: scale(0.35); opacity: 0.95; }
+  100% { transform: scale(11); opacity: 0; }
 }
 
 @keyframes text-settle {
@@ -696,8 +764,11 @@ body:not([data-view="standby"]) .active-controls {
 @media (prefers-reduced-motion: reduce) {
   .island, .collapse-wrap, .active-controls, .reticle, .rim-spotlight, .standby-hint {
     transition: opacity 120ms linear !important;
+    transform: none !important;
   }
-  .vp-ring, .wake-sweep.fire, .reply-text.fresh { animation: none !important; }
+  .aurora-border, .vp-ring, .wake-sweep.fire, .reply-text.fresh, .click-wave {
+    animation: none !important;
+  }
 }
 
 @media (forced-colors: active) {
@@ -707,5 +778,5 @@ body:not([data-view="standby"]) .active-controls {
     border: 1px solid CanvasText;
     box-shadow: none;
   }
-  .rim-spotlight, .island::after { display: none; }
+  .aurora-border, .rim-spotlight, .island::after { display: none; }
 }

@@ -9,18 +9,19 @@
   <script src="./settings.js" defer></script>
 </head>
 <body>
-  <div class="shell">
+  <div id="shell" class="shell">
     <!-- Left Machined Obsidian Navigation Rail -->
     <aside class="rail" aria-label="设置分类">
       <div class="brand-area">
-        <div class="brand-emblem" aria-hidden="true">
+        <div id="brand-emblem" class="brand-emblem magnetic" aria-hidden="true">
           <canvas id="brand-orb" width="72" height="72"></canvas>
           <svg class="brand-v" viewBox="0 0 36 36" fill="none">
             <path d="M9.5 11.5L18 28.5L26.5 11.5" stroke="url(#bv)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
             <defs>
               <linearGradient id="bv" x1="18" y1="10" x2="18" y2="29" gradientUnits="userSpaceOnUse">
                 <stop offset="0%" stop-color="#e8f7ff"/>
-                <stop offset="100%" stop-color="#38bdf8"/>
+                <stop offset="55%" stop-color="#5cc8ff"/>
+                <stop offset="100%" stop-color="#a78bfa"/>
               </linearGradient>
             </defs>
           </svg>
@@ -37,7 +38,7 @@
       <nav class="nav-list" role="tablist" aria-label="设置导航" aria-orientation="vertical">
         <div id="nav-indicator" class="nav-indicator" aria-hidden="true"></div>
 
-        <button class="nav-item" type="button" role="tab" id="tab-brain" data-tab="brain" aria-selected="true" tabindex="0">
+        <button class="nav-item magnetic" type="button" role="tab" id="tab-brain" data-tab="brain" aria-selected="true" tabindex="0">
           <svg viewBox="0 0 18 18" aria-hidden="true">
             <circle cx="9" cy="9" r="3.2"/>
             <path d="M9 2.2v2.2M9 13.6v2.2M2.2 9h2.2M13.6 9h2.2M4.2 4.2l1.6 1.6M12.2 12.2l1.6 1.6M13.8 4.2l-1.6 1.6M5.8 12.2l-1.6 1.6"/>
@@ -45,7 +46,7 @@
           <span>主大脑</span>
         </button>
 
-        <button class="nav-item" type="button" role="tab" id="tab-voice" data-tab="voice" aria-selected="false" tabindex="-1">
+        <button class="nav-item magnetic" type="button" role="tab" id="tab-voice" data-tab="voice" aria-selected="false" tabindex="-1">
           <svg viewBox="0 0 18 18" aria-hidden="true">
             <rect x="6.5" y="2.5" width="5" height="8" rx="2.5"/>
             <path d="M4 8.8a5 5 0 0 0 10 0M9 13.8v2"/>
@@ -53,7 +54,7 @@
           <span>语音与唤醒</span>
         </button>
 
-        <button class="nav-item" type="button" role="tab" id="tab-system" data-tab="system" aria-selected="false" tabindex="-1">
+        <button class="nav-item magnetic" type="button" role="tab" id="tab-system" data-tab="system" aria-selected="false" tabindex="-1">
           <svg viewBox="0 0 18 18" aria-hidden="true">
             <path d="M9 2.3l5.5 2.3v4.3c0 3.4-2.3 5.8-5.5 6.8-3.2-1-5.5-3.4-5.5-6.8V4.6L9 2.3z"/>
             <path d="M6.8 9.2l1.5 1.5 3.1-3.2"/>
@@ -73,18 +74,22 @@
       </div>
     </aside>
 
-    <!-- Right Frameless Workspace -->
-    <div class="workspace">
+    <!-- Right Frameless Workspace with Interactive Dot-Matrix Constellation Light Field -->
+    <div id="workspace" class="workspace">
+      <div class="workspace-grid" aria-hidden="true"></div>
+      <div class="workspace-grid-glow" aria-hidden="true"></div>
+      <div id="save-frame-pulse" class="save-frame-pulse" aria-hidden="true"></div>
+
       <header class="win-bar">
         <div class="win-title-wrap">
           <h1 id="page-title">主大脑模型</h1>
           <span id="dirty-pill" class="dirty-pill" hidden>未保存</span>
         </div>
         <div class="win-controls">
-          <button id="btn-min" class="win-btn" type="button" title="最小化" aria-label="最小化窗口">
+          <button id="btn-min" class="win-btn magnetic" type="button" title="最小化" aria-label="最小化窗口">
             <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7h8"/></svg>
           </button>
-          <button id="btn-close" class="win-btn close" type="button" title="关闭" aria-label="关闭设置窗口">
+          <button id="btn-close" class="win-btn close magnetic" type="button" title="关闭" aria-label="关闭设置窗口">
             <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 3.5l7 7m0-7l-7 7"/></svg>
           </button>
         </div>
@@ -144,7 +149,7 @@
             <div class="panel-body">
               <p class="panel-lead">平时由本机离线模型零费用守候唤醒词，仅在说出 “Vesper” 或按下快捷键后连接云端流式转写，彻底告别环境声误触发。</p>
 
-              <label class="switch-card spotlight-surface" for="wakeWordEnabled">
+              <label class="switch-card tilt-card spotlight-surface" for="wakeWordEnabled">
                 <div class="switch-copy">
                   <strong>本地离线语音唤醒</strong>
                   <span>待机时说出 “Vesper” 或 “维斯珀” 唤醒胶囊，0 云端消耗</span>
@@ -218,7 +223,7 @@
                 </div>
               </div>
 
-              <div class="guard-list" aria-label="安全防护分级">
+              <div class="guard-list spotlight-surface" aria-label="安全防护分级">
                 <div class="guard-row">
                   <span class="tier-badge l0">L0–L1</span>
                   <div class="guard-copy">
@@ -245,7 +250,7 @@
           </div>
         </div>
 
-        <!-- Pinned Action Footer with Live Connection Status -->
+        <!-- Pinned Action Footer with Live Connection Telemetry -->
         <footer class="action-bar">
           <div id="status-toast" class="status-toast" role="status" aria-live="polite" data-kind="idle">
             <span class="toast-dot" aria-hidden="true"></span>
@@ -253,10 +258,11 @@
           </div>
 
           <div class="action-btns">
-            <button id="test-btn" class="btn secondary" type="button">
+            <button id="test-btn" class="btn secondary magnetic" type="button">
               <span class="btn-label">测试连接</span>
             </button>
-            <button id="save-btn" class="btn primary" type="submit">
+            <button id="save-btn" class="btn primary magnetic" type="submit">
+              <span class="btn-aurora" aria-hidden="true"></span>
               <span class="btn-sheen" aria-hidden="true"></span>
               <span class="btn-label">保存并生效</span>
             </button>

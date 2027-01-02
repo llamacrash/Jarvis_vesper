@@ -1,3 +1,5 @@
+const workspace = document.querySelector('#workspace')
+const saveFramePulse = document.querySelector('#save-frame-pulse')
 const form = document.querySelector('#settings-form')
 const pageTitle = document.querySelector('#page-title')
 const dirtyPill = document.querySelector('#dirty-pill')
@@ -57,23 +59,155 @@ let gazeY = 0
 let orbTime = 0
 let orbRaf = null
 
-// --- 1. Living Retina Vesper Brand Orb (Synced with Capsule Material Language) ---
+// --- 1. Unified On-Demand Damped Harmonic Spring Physics Engine (Zero Idle CPU!) ---
+const activeSprings = new Set()
+let springRaf = null
+
+function stepSpring(pos, vel, target, stiffness = 0.18, damping = 0.72) {
+  const nextVel = (vel + (target - pos) * stiffness) * damping
+  const nextPos = pos + nextVel
+  if (Math.abs(target - nextPos) < 0.008 && Math.abs(nextVel) < 0.008) {
+    return [target, 0, true]
+  }
+  return [nextPos, nextVel, false]
+}
+
+function tickSprings() {
+  springRaf = null
+  for (const job of [...activeSprings]) {
+    if (job.step()) activeSprings.delete(job)
+  }
+  if (activeSprings.size > 0 && !document.hidden) {
+    springRaf = requestAnimationFrame(tickSprings)
+  }
+}
+
+function wakeSpring(job) {
+  if (prefersReducedMotion) return
+  activeSprings.add(job)
+  if (!springRaf && !document.hidden) springRaf = requestAnimationFrame(tickSprings)
+}
+
+// Magnetic Pull binding for buttons, tabs & emblem
+function bindMagnetic(el, strengthX = 4.2, strengthY = 3.2) {
+  const st = { x: 0, vx: 0, tx: 0, y: 0, vy: 0, ty: 0 }
+  const job = {
+    step() {
+      let d1, d2
+      ;[st.x, st.vx, d1] = stepSpring(st.x, st.vx, st.tx, 0.20, 0.70)
+      ;[st.y, st.vy, d2] = stepSpring(st.y, st.vy, st.ty, 0.20, 0.70)
+      el.style.setProperty('--tx', `${st.x.toFixed(2)}px`)
+      el.style.setProperty('--ty', `${st.y.toFixed(2)}px`)
+      return d1 && d2
+    },
+  }
+  el.addEventListener('pointermove', ev => {
+    if (prefersReducedMotion) return
+    const r = el.getBoundingClientRect()
+    const nx = Math.max(-1, Math.min(1, ((ev.clientX - r.left) / Math.max(1, r.width) - 0.5) * 2))
+    const ny = Math.max(-1, Math.min(1, ((ev.clientY - r.top) / Math.max(1, r.height) - 0.5) * 2))
+    st.tx = nx * strengthX
+    st.ty = ny * strengthY
+    wakeSpring(job)
+  })
+  el.addEventListener('pointerleave', () => {
+    st.tx = 0
+    st.ty = 0
+    wakeSpring(job)
+  })
+}
+
+// Spring 3D Tilt + Magnetic Pull + Prismatic Spotlight binding for Cards
+function bindTiltCard(el, maxTiltX = 3.2, maxTiltY = 4.2, maxPull = 2.4) {
+  const st = { rx: 0, vrx: 0, trx: 0, ry: 0, vry: 0, try: 0, px: 0, vpx: 0, tpx: 0, py: 0, vpy: 0, tpy: 0 }
+  const job = {
+    step() {
+      let d1, d2, d3, d4
+      ;[st.rx, st.vrx, d1] = stepSpring(st.rx, st.vrx, st.trx, 0.16, 0.74)
+      ;[st.ry, st.vry, d2] = stepSpring(st.ry, st.vry, st.try, 0.16, 0.74)
+      ;[st.px, st.vpx, d3] = stepSpring(st.px, st.vpx, st.tpx, 0.18, 0.72)
+      ;[st.py, st.vpy, d4] = stepSpring(st.py, st.vpy, st.tpy, 0.18, 0.72)
+      el.style.setProperty('--rx', `${st.rx.toFixed(2)}deg`)
+      el.style.setProperty('--ry', `${st.ry.toFixed(2)}deg`)
+      el.style.setProperty('--px', `${st.px.toFixed(2)}px`)
+      el.style.setProperty('--py', `${st.py.toFixed(2)}px`)
+      return d1 && d2 && d3 && d4
+    },
+  }
+  el.addEventListener('pointermove', ev => {
+    const r = el.getBoundingClientRect()
+    const lx = ev.clientX - r.left
+    const ly = ev.clientY - r.top
+    el.style.setProperty('--mx', `${lx.toFixed(1)}px`)
+    el.style.setProperty('--my', `${ly.toFixed(1)}px`)
+    if (prefersReducedMotion) return
+    const nx = Math.max(-1, Math.min(1, (lx / Math.max(1, r.width) - 0.5) * 2))
+    const ny = Math.max(-1, Math.min(1, (ly / Math.max(1, r.height) - 0.5) * 2))
+    st.trx = -ny * maxTiltX
+    st.try = nx * maxTiltY
+    st.tpx = nx * maxPull
+    st.tpy = ny * maxPull
+    wakeSpring(job)
+  })
+  el.addEventListener('pointerleave', () => {
+    st.trx = 0
+    st.try = 0
+    st.tpx = 0
+    st.tpy = 0
+    wakeSpring(job)
+  })
+}
+
+// Pointer-Origin Aurora Click Ripple
+function spawnRipple(el, ev) {
+  if (prefersReducedMotion || !ev || ev.clientX === 0 && ev.clientY === 0) return
+  const r = el.getBoundingClientRect()
+  const rip = document.createElement('span')
+  rip.className = 'ui-ripple'
+  rip.style.left = `${(ev.clientX - r.left).toFixed(1)}px`
+  rip.style.top = `${(ev.clientY - r.top).toFixed(1)}px`
+  el.appendChild(rip)
+  setTimeout(() => rip.remove(), 540)
+}
+
+// Bind existing magnetic buttons, tilt cards, spotlights & workspace dot-matrix field
+document.querySelectorAll('.magnetic').forEach(el => {
+  const isNav = el.classList.contains('nav-item')
+  const isSmall = el.classList.contains('win-btn') || el.classList.contains('brand-emblem')
+  bindMagnetic(el, isNav ? 3.2 : isSmall ? 2.8 : 4.5, isNav ? 1.8 : isSmall ? 2.6 : 3.2)
+})
+document.querySelectorAll('.tilt-card').forEach(el => bindTiltCard(el, 2.2, 2.6, 1.8))
+document.querySelectorAll('.spotlight-surface:not(.tilt-card)').forEach(el => {
+  el.addEventListener('pointermove', ev => {
+    const r = el.getBoundingClientRect()
+    el.style.setProperty('--mx', `${(ev.clientX - r.left).toFixed(1)}px`)
+    el.style.setProperty('--my', `${(ev.clientY - r.top).toFixed(1)}px`)
+  })
+})
+
+workspace?.addEventListener('pointermove', ev => {
+  const r = workspace.getBoundingClientRect()
+  workspace.style.setProperty('--gx', `${(ev.clientX - r.left).toFixed(1)}px`)
+  workspace.style.setProperty('--gy', `${(ev.clientY - r.top).toFixed(1)}px`)
+})
+
+// --- 2. Living Retina Aurora-Sapphire Vesper Brand Orb ---
 const orbCtx = brandOrb?.getContext('2d')
 
 function renderBrandOrb() {
   orbRaf = null
   if (!orbCtx || document.hidden) return
-  if (!prefersReducedMotion) orbTime += 0.018
-  gazeX += (pointerX - gazeX) * 0.12
-  gazeY += (pointerY - gazeY) * 0.12
+  if (!prefersReducedMotion) orbTime += 0.019
+  gazeX += (pointerX - gazeX) * 0.13
+  gazeY += (pointerY - gazeY) * 0.13
 
   const w = brandOrb.width
   const h = brandOrb.height
   const cx = w / 2
   const cy = h / 2
   const r = w * 0.44
-  const gx = cx + gazeX * r * 0.18
-  const gy = cy + gazeY * r * 0.18
+  const gx = cx + gazeX * r * 0.20
+  const gy = cy + gazeY * r * 0.20
 
   orbCtx.clearRect(0, 0, w, h)
   orbCtx.save()
@@ -82,23 +216,25 @@ function renderBrandOrb() {
   orbCtx.clip()
 
   const base = orbCtx.createRadialGradient(gx - r * 0.25, gy - r * 0.28, r * 0.08, cx, cy, r * 1.1)
-  base.addColorStop(0, '#eef9ff')
-  base.addColorStop(0.36, '#5cc8ff')
-  base.addColorStop(0.76, '#1554b8')
-  base.addColorStop(1, '#061326')
+  base.addColorStop(0, '#f0f9ff')
+  base.addColorStop(0.34, '#5cc8ff')
+  base.addColorStop(0.72, '#2b5ce0')
+  base.addColorStop(1, '#0b102d')
   orbCtx.fillStyle = base
   orbCtx.fillRect(0, 0, w, h)
 
-  for (let i = 0; i < 2; i += 1) {
-    const a = orbTime * (1 + i * 0.45) + i * 2.4
+  for (let i = 0; i < 3; i += 1) {
+    const a = orbTime * (1 + i * 0.42) + i * 2.1
     const ox = gx + Math.cos(a) * r * 0.34
     const oy = gy + Math.sin(a * 1.2) * r * 0.30
-    const b = orbCtx.createRadialGradient(ox, oy, 0, ox, oy, r * 0.65)
-    b.addColorStop(0, i === 0 ? 'rgba(255,255,255,0.82)' : 'rgba(125,211,252,0.7)')
+    const b = orbCtx.createRadialGradient(ox, oy, 0, ox, oy, r * 0.62)
+    if (i === 0) b.addColorStop(0, 'rgba(255,255,255,0.86)')
+    else if (i === 1) b.addColorStop(0, 'rgba(104,208,255,0.75)')
+    else b.addColorStop(0, 'rgba(192,132,252,0.58)')
     b.addColorStop(1, 'rgba(14,165,233,0)')
     orbCtx.fillStyle = b
     orbCtx.beginPath()
-    orbCtx.arc(ox, oy, r * 0.65, 0, Math.PI * 2)
+    orbCtx.arc(ox, oy, r * 0.62, 0, Math.PI * 2)
     orbCtx.fill()
   }
   orbCtx.restore()
@@ -111,11 +247,12 @@ function startOrb() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && orbRaf) {
-    cancelAnimationFrame(orbRaf)
-    orbRaf = null
+  if (document.hidden) {
+    if (orbRaf) { cancelAnimationFrame(orbRaf); orbRaf = null }
+    if (springRaf) { cancelAnimationFrame(springRaf); springRaf = null }
   } else {
     startOrb()
+    if (activeSprings.size > 0 && !springRaf) springRaf = requestAnimationFrame(tickSprings)
   }
 })
 
@@ -125,17 +262,7 @@ window.addEventListener('pointermove', ev => {
 })
 startOrb()
 
-// --- 2. Pointer-Tracking Chamfer Spotlight for Interactive Cards ---
-function bindSpotlight(el) {
-  el.addEventListener('pointermove', ev => {
-    const rect = el.getBoundingClientRect()
-    el.style.setProperty('--mx', `${(ev.clientX - rect.left).toFixed(1)}px`)
-    el.style.setProperty('--my', `${(ev.clientY - rect.top).toFixed(1)}px`)
-  })
-}
-document.querySelectorAll('.spotlight-surface').forEach(bindSpotlight)
-
-// --- 3. Smooth Sliding Tab Navigation (Keyboard & Mouse Accessible) ---
+// --- 3. Smooth Liquid-Spring Tab Navigation ---
 function selectTab(key, focusTab = false) {
   const idx = tabs.findIndex(t => t.dataset.tab === key)
   if (idx < 0) return
@@ -148,8 +275,7 @@ function selectTab(key, focusTab = false) {
   })
 
   if (navIndicator) {
-    const targetTab = tabs[idx]
-    navIndicator.style.transform = `translateY(${targetTab.offsetTop}px)`
+    navIndicator.style.transform = `translateY(${tabs[idx].offsetTop}px)`
   }
 
   pageTitle.textContent = tabTitles[key] || '设置'
@@ -166,7 +292,10 @@ function selectTab(key, focusTab = false) {
 }
 
 tabs.forEach((tab, idx) => {
-  tab.addEventListener('click', () => selectTab(tab.dataset.tab))
+  tab.addEventListener('click', ev => {
+    spawnRipple(tab, ev)
+    selectTab(tab.dataset.tab)
+  })
   tab.addEventListener('keydown', ev => {
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowRight') {
       ev.preventDefault()
@@ -195,7 +324,7 @@ function showToast(text, kind = 'idle') {
   statusText.textContent = text
 }
 
-// --- 5. Visual Model Cards ---
+// --- 5. Visual 3D-Tilt Aurora Prism Model Cards ---
 function parseModelLabel(rawLabel, fallbackId) {
   const m = /^(.+?)[（(](.+?)[)）]$/.exec(rawLabel || '')
   if (m) return { title: m[1].trim(), desc: m[2].trim() }
@@ -222,6 +351,15 @@ function buildModelCards(models, currentModel) {
   for (const item of items) {
     const label = document.createElement('label')
     label.className = `model-card${item.wide ? ' wide' : ''}`
+    label.dataset.modelId = item.id
+
+    const aurora = document.createElement('span')
+    aurora.className = 'card-aurora'
+    aurora.setAttribute('aria-hidden', 'true')
+
+    const scan = document.createElement('span')
+    scan.className = 'card-scan'
+    scan.setAttribute('aria-hidden', 'true')
 
     const radio = document.createElement('input')
     radio.type = 'radio'
@@ -252,8 +390,9 @@ function buildModelCards(models, currentModel) {
     check.setAttribute('aria-hidden', 'true')
     check.innerHTML = '<svg viewBox="0 0 12 12"><path d="M2.2 6.2l2.6 2.6 5-5.2"/></svg>'
 
-    label.append(radio, meta, check)
-    bindSpotlight(label)
+    label.append(aurora, scan, radio, meta, check)
+    bindTiltCard(label, item.wide ? 2.0 : 3.4, item.wide ? 2.4 : 4.4, 2.4)
+    label.addEventListener('pointerdown', ev => spawnRipple(label, ev))
     modelGrid.appendChild(label)
   }
 
@@ -296,7 +435,8 @@ function stopRecording() {
   activeRecorder = null
 }
 
-function startRecording(el, caps, getValue, setValue) {
+function startRecording(el, caps, getValue, setValue, ev) {
+  spawnRipple(el, ev)
   if (activeRecorder?.el === el) {
     stopRecording()
     return
@@ -308,11 +448,11 @@ function startRecording(el, caps, getValue, setValue) {
   caps.textContent = ''
 }
 
-wakeRecorder?.addEventListener('click', () => startRecording(
-  wakeRecorder, wakeKeycaps, () => wakeShortcutVal, v => { wakeShortcutVal = v },
+wakeRecorder?.addEventListener('click', ev => startRecording(
+  wakeRecorder, wakeKeycaps, () => wakeShortcutVal, v => { wakeShortcutVal = v }, ev,
 ))
-stopRecorder?.addEventListener('click', () => startRecording(
-  stopRecorder, stopKeycaps, () => stopShortcutVal, v => { stopShortcutVal = v },
+stopRecorder?.addEventListener('click', ev => startRecording(
+  stopRecorder, stopKeycaps, () => stopShortcutVal, v => { stopShortcutVal = v }, ev,
 ))
 
 window.addEventListener('keydown', ev => {
@@ -342,10 +482,9 @@ window.addEventListener('keydown', ev => {
   else if (mainKey.length === 1) mainKey = mainKey.toUpperCase()
   else if (mainKey === 'Escape') mainKey = 'Escape'
 
-  if (!parts.length) return // Require at least one modifier key for global desktop shortcuts
+  if (!parts.length) return
   parts.push(mainKey)
-  const combo = parts.join('+')
-  activeRecorder.setValue(combo)
+  activeRecorder.setValue(parts.join('+'))
   markDirty(true)
   stopRecording()
 })
@@ -370,7 +509,6 @@ maxStepsInput.addEventListener('input', () => {
   markDirty(true)
 })
 
-// Track dirty state on text/checkbox controls
 for (const el of [customModelInput, baseUrlInput, apiKeyInput, wakeEnabledInput, asrModelInput, asrUrlInput]) {
   el.addEventListener('input', () => {
     if (el === customModelInput) syncModelUI()
@@ -379,7 +517,7 @@ for (const el of [customModelInput, baseUrlInput, apiKeyInput, wakeEnabledInput,
   el.addEventListener('change', () => markDirty(true))
 }
 
-// --- 9. Load, Test Connection & Save ---
+// --- 9. Load, Diagnostic Connection Scan & Aurora Save ---
 function collectPatch() {
   const model = selectedModelId === '__custom__'
     ? customModelInput.value.trim()
@@ -425,8 +563,18 @@ async function init() {
   markDirty(false)
 }
 
-testBtn.addEventListener('click', async () => {
+function triggerFramePulse() {
+  if (!saveFramePulse || prefersReducedMotion) return
+  saveFramePulse.classList.remove('fire')
+  void saveFramePulse.offsetWidth
+  saveFramePulse.classList.add('fire')
+}
+
+testBtn.addEventListener('click', async ev => {
+  spawnRipple(testBtn, ev)
   testBtn.disabled = true
+  const activeCard = modelGrid.querySelector(`.model-card[data-model-id="${CSS.escape(selectedModelId)}"]`)
+  activeCard?.classList.add('scanning')
   showToast('正在探测主大脑模型延迟…', 'testing')
   try {
     const res = await window.vesperSettings.testConnection(collectPatch())
@@ -434,14 +582,18 @@ testBtn.addEventListener('click', async () => {
       railDot.dataset.state = 'ready'
       railHint.textContent = `最近连通 · ${res.ms} ms`
       showToast(`已连通 · ${res.model} · ${res.ms} ms`, 'ok')
+      triggerFramePulse()
     } else {
       railDot.dataset.state = 'err'
       showToast(`连接失败：${res?.error || '请检查地址或 API Key'}`, 'err')
     }
   } finally {
+    activeCard?.classList.remove('scanning')
     testBtn.disabled = false
   }
 })
+
+saveBtn.addEventListener('pointerdown', ev => spawnRipple(saveBtn, ev))
 
 form.addEventListener('submit', async ev => {
   ev.preventDefault()
@@ -459,6 +611,7 @@ form.addEventListener('submit', async ev => {
     saveBtn.classList.remove('flash')
     void saveBtn.offsetWidth
     saveBtn.classList.add('flash')
+    triggerFramePulse()
     showToast('配置已保存并热生效', 'ok')
   } catch (err) {
     showToast(`保存失败：${err?.message || err}`, 'err')

@@ -1,5 +1,6 @@
 const island = document.querySelector('#island')
 const wakeSweep = document.querySelector('#wake-sweep')
+const clickRipples = document.querySelector('#click-ripples')
 const orbTrigger = document.querySelector('#orb-trigger')
 const orbCanvas = document.querySelector('#orb-canvas')
 const standbyCluster = document.querySelector('#standby-cluster')
@@ -26,6 +27,7 @@ const micBtn = document.querySelector('#mic-btn')
 const stopBtn = document.querySelector('#stop-btn')
 const settingsBtn = document.querySelector('#settings-btn')
 const sleepBtn = document.querySelector('#sleep-btn')
+const magButtons = [...document.querySelectorAll('.mag-btn')]
 
 const BLANK_IMG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -54,7 +56,55 @@ let runStartedAt = 0
 let runTimerId = null
 let rafId = null
 
-// --- 1. Retina High-DPI Optical Sapphire Fluid Orb (60fps Canvas with Gaze Parallax & Orbital Comet) ---
+// --- Damped Harmonic Spring Physics for Magnetic Capsule Pull + 3D Micro-Tilt ---
+const spring = {
+  x: 0, vx: 0, tx: 0,
+  y: 0, vy: 0, ty: 0,
+  rx: 0, vrx: 0, trx: 0,
+  ry: 0, vry: 0, try: 0,
+}
+
+function stepSpringAxis(pos, vel, target, stiffness = 0.16, damping = 0.74) {
+  const nextVel = (vel + (target - pos) * stiffness) * damping
+  const nextPos = pos + nextVel
+  if (Math.abs(target - nextPos) < 0.008 && Math.abs(nextVel) < 0.008) {
+    return [target, 0]
+  }
+  return [nextPos, nextVel]
+}
+
+// Per-button magnetic pull spring states
+const btnSprings = new Map()
+for (const btn of magButtons) {
+  const st = { x: 0, vx: 0, tx: 0, y: 0, vy: 0, ty: 0 }
+  btnSprings.set(btn, st)
+  btn.addEventListener('pointermove', ev => {
+    if (prefersReducedMotion || dragActive) return
+    const r = btn.getBoundingClientRect()
+    const nx = ((ev.clientX - r.left) / Math.max(1, r.width) - 0.5) * 2
+    const ny = ((ev.clientY - r.top) / Math.max(1, r.height) - 0.5) * 2
+    st.tx = Math.max(-1, Math.min(1, nx)) * 3.2
+    st.ty = Math.max(-1, Math.min(1, ny)) * 3.2
+  })
+  btn.addEventListener('pointerleave', () => {
+    st.tx = 0
+    st.ty = 0
+  })
+}
+
+// --- Pointer-origin aurora shockwave ripple ---
+function spawnClickWave(clientX, clientY) {
+  if (!clickRipples || prefersReducedMotion) return
+  const rect = island.getBoundingClientRect()
+  const wave = document.createElement('span')
+  wave.className = 'click-wave'
+  wave.style.left = `${(clientX - rect.left).toFixed(1)}px`
+  wave.style.top = `${(clientY - rect.top).toFixed(1)}px`
+  clickRipples.appendChild(wave)
+  setTimeout(() => wave.remove(), 560)
+}
+
+// --- 1. Retina High-DPI Optical Aurora-Sapphire Orb + Spring Physics Tick (60fps) ---
 const ctx = orbCanvas?.getContext('2d')
 let orbTime = 0
 
@@ -70,23 +120,43 @@ function syncOrbDpr() {
 syncOrbDpr()
 window.addEventListener('resize', syncOrbDpr)
 
-function renderFluidOrb() {
+function renderFrame() {
   rafId = null
   if (!ctx || document.hidden) return
 
+  // Update damped magnetic spring physics for capsule & buttons
+  if (!prefersReducedMotion) {
+    ;[spring.x, spring.vx] = stepSpringAxis(spring.x, spring.vx, spring.tx, 0.16, 0.72)
+    ;[spring.y, spring.vy] = stepSpringAxis(spring.y, spring.vy, spring.ty, 0.16, 0.72)
+    ;[spring.rx, spring.vrx] = stepSpringAxis(spring.rx, spring.vrx, spring.trx, 0.14, 0.74)
+    ;[spring.ry, spring.vry] = stepSpringAxis(spring.ry, spring.vry, spring.try, 0.14, 0.74)
+    island.style.setProperty('--pull-x', `${spring.x.toFixed(2)}px`)
+    island.style.setProperty('--pull-y', `${spring.y.toFixed(2)}px`)
+    island.style.setProperty('--tilt-x', `${spring.rx.toFixed(2)}deg`)
+    island.style.setProperty('--tilt-y', `${spring.ry.toFixed(2)}deg`)
+
+    for (const [btn, st] of btnSprings) {
+      if (st.x !== st.tx || st.y !== st.ty || st.vx !== 0 || st.vy !== 0) {
+        ;[st.x, st.vx] = stepSpringAxis(st.x, st.vx, st.tx, 0.22, 0.70)
+        ;[st.y, st.vy] = stepSpringAxis(st.y, st.vy, st.ty, 0.22, 0.70)
+        btn.style.setProperty('--bx', `${st.x.toFixed(2)}px`)
+        btn.style.setProperty('--by', `${st.y.toFixed(2)}px`)
+      }
+    }
+  }
+
   const isBusy = currentPhase === 'thinking' || currentPhase === 'observing'
-  const speed = isBusy ? 0.062
+  const speed = isBusy ? 0.064
     : currentPhase === 'click' || currentPhase === 'type' ? 0.052
-      : currentAudioMode === 'asr' ? 0.03 + smoothedEnergy * 0.09
-        : 0.014
+      : currentAudioMode === 'asr' ? 0.032 + smoothedEnergy * 0.095
+        : 0.015
 
   if (!prefersReducedMotion) orbTime += speed
   smoothedEnergy += (voiceEnergy - smoothedEnergy) * 0.24
   voiceEnergy *= 0.87
 
-  // Smooth magnetic gaze follow toward cursor on capsule
-  gazeX += (pointerNormX - gazeX) * 0.14
-  gazeY += (pointerNormY - gazeY) * 0.14
+  gazeX += (pointerNormX - gazeX) * 0.15
+  gazeY += (pointerNormY - gazeY) * 0.15
 
   const w = orbCanvas.width
   const h = orbCanvas.height
@@ -96,16 +166,13 @@ function renderFluidOrb() {
 
   ctx.clearRect(0, 0, w, h)
   ctx.save()
-
-  // Clip crisp anti-aliased sphere
   ctx.beginPath()
   ctx.arc(cx, cy, r, 0, Math.PI * 2)
   ctx.clip()
 
-  // Deep optical lens cavity base
-  const gx = cx + gazeX * r * 0.18
-  const gy = cy + gazeY * r * 0.18
-  const baseGrad = ctx.createRadialGradient(gx - r * 0.25, gy - r * 0.28, r * 0.06, cx, cy, r * 1.08)
+  const gx = cx + gazeX * r * 0.20
+  const gy = cy + gazeY * r * 0.20
+  const baseGrad = ctx.createRadialGradient(gx - r * 0.24, gy - r * 0.28, r * 0.06, cx, cy, r * 1.08)
   if (currentPhase === 'error') {
     baseGrad.addColorStop(0, '#ffe2e2')
     baseGrad.addColorStop(0.42, '#ef4444')
@@ -117,15 +184,15 @@ function renderFluidOrb() {
     baseGrad.addColorStop(0.85, '#78350f')
     baseGrad.addColorStop(1, '#1e0e04')
   } else {
-    baseGrad.addColorStop(0, '#eaf7ff')
-    baseGrad.addColorStop(0.32, '#5cc8ff')
-    baseGrad.addColorStop(0.72, '#1554b8')
-    baseGrad.addColorStop(1, '#071429')
+    baseGrad.addColorStop(0, '#f0f9ff')
+    baseGrad.addColorStop(0.30, '#5cc8ff')
+    baseGrad.addColorStop(0.68, '#2b5ce0')
+    baseGrad.addColorStop(1, '#0c102e')
   }
   ctx.fillStyle = baseGrad
   ctx.fillRect(0, 0, w, h)
 
-  // Swirling internal aurora liquid ribbons
+  // Swirling cyan-violet aurora ribbons inside optical sapphire core
   const amp = 1 + smoothedEnergy * 0.95
   for (let i = 0; i < 3; i += 1) {
     const a = orbTime * (1.0 + i * 0.38) + i * 2.15
@@ -140,15 +207,16 @@ function renderFluidOrb() {
       blob.addColorStop(0, 'rgba(255, 248, 210, 0.80)')
       blob.addColorStop(1, 'rgba(245, 158, 11, 0)')
     } else if (i === 0) {
-      blob.addColorStop(0, 'rgba(255, 255, 255, 0.88)')
-      blob.addColorStop(0.45, 'rgba(176, 232, 255, 0.36)')
+      blob.addColorStop(0, 'rgba(255, 255, 255, 0.90)')
+      blob.addColorStop(0.45, 'rgba(176, 232, 255, 0.38)')
       blob.addColorStop(1, 'rgba(176, 232, 255, 0)')
     } else if (i === 1) {
-      blob.addColorStop(0, 'rgba(104, 208, 255, 0.78)')
-      blob.addColorStop(1, 'rgba(21, 84, 184, 0)')
+      blob.addColorStop(0, 'rgba(104, 208, 255, 0.80)')
+      blob.addColorStop(1, 'rgba(37, 99, 235, 0)')
     } else {
-      blob.addColorStop(0, 'rgba(225, 246, 255, 0.56)')
-      blob.addColorStop(1, 'rgba(14, 165, 233, 0)')
+      // Prismatic aurora violet dispersion lobe
+      blob.addColorStop(0, 'rgba(192, 132, 252, 0.62)')
+      blob.addColorStop(1, 'rgba(99, 102, 241, 0)')
     }
     ctx.fillStyle = blob
     ctx.beginPath()
@@ -156,54 +224,57 @@ function renderFluidOrb() {
     ctx.fill()
   }
 
-  // Acoustic core pulse ring when listening
-  if (currentAudioMode === 'asr' && smoothedEnergy > 0.05) {
-    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.22 + smoothedEnergy * 0.45).toFixed(2)})`
+  // Acoustic sonar pulse ring when listening
+  if (currentAudioMode === 'asr' && smoothedEnergy > 0.04) {
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.24 + smoothedEnergy * 0.48).toFixed(2)})`
     ctx.lineWidth = Math.max(1.2, w * 0.022)
     ctx.beginPath()
-    ctx.arc(cx, cy, r * (0.42 + smoothedEnergy * 0.42), 0, Math.PI * 2)
+    ctx.arc(cx, cy, r * (0.42 + smoothedEnergy * 0.44), 0, Math.PI * 2)
     ctx.stroke()
   }
 
-  // Smooth orbital comet arc when thinking / observing
+  // Dual luminous orbital comet arcs when thinking/observing
   if (isBusy) {
-    const startA = orbTime * 2.2
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)'
+    const startA = orbTime * 2.3
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)'
     ctx.lineCap = 'round'
     ctx.lineWidth = Math.max(1.6, w * 0.032)
     ctx.beginPath()
-    ctx.arc(cx, cy, r * 0.76, startA, startA + Math.PI * 0.62)
+    ctx.arc(cx, cy, r * 0.76, startA, startA + Math.PI * 0.60)
+    ctx.stroke()
+
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.72)'
+    ctx.lineWidth = Math.max(1.2, w * 0.024)
+    ctx.beginPath()
+    ctx.arc(cx, cy, r * 0.76, startA + Math.PI, startA + Math.PI * 1.42)
     ctx.stroke()
   }
 
-  // Sharp glass crescent specular highlight (top-left, shifts gently with gaze)
+  // Glass crescent specular highlight + bottom prismatic bounce
   const spec = ctx.createRadialGradient(
     gx - r * 0.30, gy - r * 0.34, r * 0.02,
     gx - r * 0.24, gy - r * 0.28, r * 0.48,
   )
-  spec.addColorStop(0, 'rgba(255, 255, 255, 0.84)')
+  spec.addColorStop(0, 'rgba(255, 255, 255, 0.86)')
   spec.addColorStop(0.45, 'rgba(255, 255, 255, 0.16)')
   spec.addColorStop(1, 'rgba(255, 255, 255, 0)')
   ctx.fillStyle = spec
   ctx.fillRect(0, 0, w, h)
 
-  // Bottom rim caustic bounce light
-  const rimGrad = ctx.createRadialGradient(cx + r * 0.15, cy + r * 0.55, r * 0.05, cx, cy, r)
-  rimGrad.addColorStop(0, 'rgba(156, 224, 255, 0.42)')
-  rimGrad.addColorStop(1, 'rgba(156, 224, 255, 0)')
+  const rimGrad = ctx.createRadialGradient(cx + r * 0.16, cy + r * 0.56, r * 0.05, cx, cy, r)
+  rimGrad.addColorStop(0, 'rgba(192, 132, 252, 0.44)')
+  rimGrad.addColorStop(1, 'rgba(92, 200, 255, 0)')
   ctx.fillStyle = rimGrad
   ctx.fillRect(0, 0, w, h)
 
   ctx.restore()
 
-  // Razor-thin optical glass edge ring
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)'
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)'
   ctx.lineWidth = Math.max(1, w * 0.016)
   ctx.beginPath()
   ctx.arc(cx, cy, r - ctx.lineWidth * 0.5, 0, Math.PI * 2)
   ctx.stroke()
 
-  // Mirrored 7-bar acoustic spectrum while ASR is live
   if (eqBars && eqBars.dataset.active === 'true') {
     const weights = [0.42, 0.72, 0.94, 1.0, 0.94, 0.72, 0.42]
     for (let i = 0; i < eqSpans.length; i += 1) {
@@ -213,11 +284,11 @@ function renderFluidOrb() {
     }
   }
 
-  rafId = requestAnimationFrame(renderFluidOrb)
+  rafId = requestAnimationFrame(renderFrame)
 }
 
-function startOrbLoop() {
-  if (!rafId && !document.hidden) rafId = requestAnimationFrame(renderFluidOrb)
+function startLoop() {
+  if (!rafId && !document.hidden) rafId = requestAnimationFrame(renderFrame)
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -225,12 +296,12 @@ document.addEventListener('visibilitychange', () => {
     cancelAnimationFrame(rafId)
     rafId = null
   } else {
-    startOrbLoop()
+    startLoop()
   }
 })
-startOrbLoop()
+startLoop()
 
-// --- 2. Smart Click-Through Hit-Testing + Pointer-Tracking Rim Spotlight ---
+// --- 2. Smart Click-Through + Magnetic Pull & 3D Tilt Tracking ---
 function updatePassthrough(ignore) {
   if (lastPassthrough === ignore) return
   lastPassthrough = ignore
@@ -246,11 +317,20 @@ resizeObserver.observe(island)
 function pointInIsland(clientX, clientY) {
   const rect = cachedRect
   return (
-    clientX >= rect.left - 4
-    && clientX <= rect.right + 4
-    && clientY >= rect.top - 4
-    && clientY <= rect.bottom + 4
+    clientX >= rect.left - 8
+    && clientX <= rect.right + 8
+    && clientY >= rect.top - 8
+    && clientY <= rect.bottom + 8
   )
+}
+
+function resetCapsuleMagnetic() {
+  pointerNormX = 0
+  pointerNormY = 0
+  spring.tx = 0
+  spring.ty = 0
+  spring.trx = 0
+  spring.try = 0
 }
 
 window.addEventListener('pointermove', ev => {
@@ -258,9 +338,10 @@ window.addEventListener('pointermove', ev => {
   const inside = pointInIsland(ev.clientX, ev.clientY)
   if (dragActive) {
     updatePassthrough(false)
-  } else {
-    updatePassthrough(!inside)
+    resetCapsuleMagnetic()
+    return
   }
+  updatePassthrough(!inside)
   if (inside && cachedRect.width > 0 && cachedRect.height > 0) {
     const px = ev.clientX - cachedRect.left
     const py = ev.clientY - cachedRect.top
@@ -268,16 +349,24 @@ window.addEventListener('pointermove', ev => {
     island.style.setProperty('--my', `${py.toFixed(1)}px`)
     pointerNormX = Math.max(-1, Math.min(1, (px / cachedRect.width - 0.5) * 2))
     pointerNormY = Math.max(-1, Math.min(1, (py / cachedRect.height - 0.5) * 2))
+
+    if (!prefersReducedMotion) {
+      const pullAmpX = currentView === 'standby' ? 5.5 : 2.6
+      const pullAmpY = currentView === 'standby' ? 3.8 : 2.0
+      const tiltAmp = currentView === 'standby' ? 5.5 : 2.4
+      spring.tx = pointerNormX * pullAmpX
+      spring.ty = pointerNormY * pullAmpY - (currentView === 'standby' ? 1.5 : 0)
+      spring.trx = -pointerNormY * tiltAmp
+      spring.try = pointerNormX * tiltAmp
+    }
   } else {
-    pointerNormX = 0
-    pointerNormY = 0
+    resetCapsuleMagnetic()
   }
 })
 
 island.addEventListener('pointerenter', () => updatePassthrough(false))
 island.addEventListener('pointerleave', () => {
-  pointerNormX = 0
-  pointerNormY = 0
+  resetCapsuleMagnetic()
   if (!dragActive) updatePassthrough(true)
 })
 
@@ -454,7 +543,6 @@ function applyState(state) {
     updateReticle(null)
   }
 
-  // Keep pure listening/ready state ultra-sleek (single 46px row!); expand caption ONLY for active work, errors, or real replies
   const statusStr = String(state.status || '')
   const replyStr = String(state.assistantLine || '')
   const isIdlePrompt = !replyStr && !state.running && (currentPhase === 'listening' || currentPhase === 'idle')
@@ -476,12 +564,9 @@ function applyState(state) {
   }
   if (showCaption) captionArea.scrollTop = captionArea.scrollHeight
 
-  // Dynamic sleek placeholder when single-row listening
-  if (currentPhase === 'listening' && state.asrActive) {
-    cmdInput.placeholder = '正在聆听，或直接输入指令…'
-  } else {
-    cmdInput.placeholder = '说句话，或直接输入指令…'
-  }
+  cmdInput.placeholder = currentPhase === 'listening' && state.asrActive
+    ? '正在聆听，或直接输入指令…'
+    : '说句话，或直接输入指令…'
 
   if (state.liveTranscript && document.activeElement !== cmdInput) {
     cmdInput.value = state.liveTranscript
@@ -494,9 +579,7 @@ function applyState(state) {
   eqBars.dataset.active = listening ? 'true' : 'false'
   stopBtn.hidden = !state.running
 
-  if (state.focusInput) {
-    cmdInput.focus()
-  }
+  if (state.focusInput) cmdInput.focus()
 }
 
 window.vesper.onState(applyState)
@@ -532,13 +615,14 @@ approvalCancel?.addEventListener('click', () => {
   pendingApprovalId = null
 })
 
-// Smooth drag anywhere on the island; crisp click on standby wakes seamlessly
+// Smooth drag anywhere on the island; crisp aurora ripple click on standby wakes seamlessly
 island.addEventListener('pointerdown', ev => {
   if (ev.button !== 0 || ev.target.closest('input, button:not(#orb-trigger)')) return
   dragActive = true
   dragMoved = false
   dragStartScreenX = ev.screenX
   dragStartScreenY = ev.screenY
+  resetCapsuleMagnetic()
   updatePassthrough(false)
   window.vesper.dragStart()
   island.setPointerCapture?.(ev.pointerId)
@@ -562,18 +646,23 @@ island.addEventListener('pointerup', ev => {
   island.releasePointerCapture?.(ev.pointerId)
   window.vesper.dragEnd()
   if (!dragMoved && currentView === 'standby') {
+    spawnClickWave(ev.clientX, ev.clientY)
     window.vesper.wake()
   }
 })
 
-orbTrigger?.addEventListener('click', () => {
+orbTrigger?.addEventListener('click', ev => {
   if (dragMoved) return
+  spawnClickWave(ev.clientX, ev.clientY)
   if (currentView === 'standby') window.vesper.wake()
   else window.vesper.toggleMic()
 })
 
-standbyCluster?.addEventListener('click', () => {
-  if (!dragMoved && currentView === 'standby') window.vesper.wake()
+standbyCluster?.addEventListener('click', ev => {
+  if (!dragMoved && currentView === 'standby') {
+    spawnClickWave(ev.clientX, ev.clientY)
+    window.vesper.wake()
+  }
 })
 
 barForm?.addEventListener('submit', ev => {
@@ -589,9 +678,9 @@ cmdInput?.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') window.vesper.sleep()
 })
 
-micBtn?.addEventListener('click', () => window.vesper.toggleMic())
-stopBtn?.addEventListener('click', () => window.vesper.stop())
-settingsBtn?.addEventListener('click', () => window.vesper.openSettings())
+micBtn?.addEventListener('click', ev => { spawnClickWave(ev.clientX, ev.clientY); window.vesper.toggleMic() })
+stopBtn?.addEventListener('click', ev => { spawnClickWave(ev.clientX, ev.clientY); window.vesper.stop() })
+settingsBtn?.addEventListener('click', ev => { spawnClickWave(ev.clientX, ev.clientY); window.vesper.openSettings() })
 sleepBtn?.addEventListener('click', () => window.vesper.sleep())
 
 window.addEventListener('pagehide', stopMic)
