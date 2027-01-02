@@ -21,7 +21,7 @@ import { VesperBrowserAgent, openInVisibleBrowser } from './browser-agent.mjs'
 import { VesperCdpBrowserAgent } from './cdp-browser-agent.mjs'
 import { VesperContextMemory } from './context-memory.mjs'
 import { VesperOsCoder } from './os-coder.mjs'
-import { VesperSemanticRouter } from './semantic-router.mjs'
+import { VesperSemanticRouter, matchPureChat } from './semantic-router.mjs'
 import { ActionGuard } from '../../../server/src/safety/action-guard.mjs'
 
 export class VesperSuperBrain {
@@ -441,6 +441,10 @@ export class VesperSuperBrain {
   /**
    * 150ms Semantic Master Router: picks optimal Vesper 2.0 execution track.
    */
+  isPureChat(text) {
+    return matchPureChat(text)
+  }
+
   async routeIntent(text, { activeWindow = null, signal } = {}) {
     const contextText = this.contextMemory.formatContextBlock({ maxItems: 3 })
     return this.semanticRouter.route(text, { contextText, activeWindow, signal })

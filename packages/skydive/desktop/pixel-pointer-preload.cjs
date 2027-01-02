@@ -75,13 +75,14 @@ function drawCallout(ctx, { coords, ink, text }, obstacles) {
   ctx.restore()
 }
 
-function spawnTapRing(x, y) {
+function spawnTapRing(x, y, phase = 'click') {
   const el = document.createElement('div')
   el.className = 'tap-ring'
+  el.dataset.phase = phase
   el.style.left = `${Math.round(x)}px`
   el.style.top = `${Math.round(y)}px`
   document.body.appendChild(el)
-  setTimeout(() => el.remove(), 320)
+  setTimeout(() => el.remove(), 380)
 }
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -90,14 +91,22 @@ window.addEventListener('DOMContentLoaded', () => {
   const toastTitle = document.getElementById('hud-toast-title')
   const toastDetail = document.getElementById('hud-toast-detail')
   const targetBox = document.getElementById('hud-target-box')
+  const cursor = document.getElementById('vesper-cursor')
+  const cursorTag = document.getElementById('vesper-cursor-tag')
+  let clickPulseTimer = null
+
+  ipcRenderer.on('capture-mask', (_, masked) => {
+    document.documentElement.classList.toggle('capture-masked', Boolean(masked))
+  })
 
   ipcRenderer.on('hud', (_, state = {}) => {
     const mode = state.mode || 'idle'
+    const phase = state.phase || state.cursor?.kind || (mode === 'approval' ? 'approval' : mode === 'observing' ? 'observing' : 'move')
 
     if (toast && toastTitle && toastDetail) {
-      if (mode === 'preview' || mode === 'approval') {
-        const title = state.title || state.label || (mode === 'approval' ? '等待你的确认' : '准备执行')
-        toast.dataset.tone = mode === 'approval' ? 'approval' : 'neutral'
+      if (['observing', 'acting', 'preview', 'approval'].includes(mode)) {
+        const title = state.title || state.label || (mode === 'approval' ? '等待你的确认' : mode === 'observing' ? '正在查看屏幕' : '正在操作')
+        toast.dataset.phase = phase
         toastTitle.textContent = title
         toastDetail.textContent = state.detail || ''
         toast.classList.remove('handoff')
@@ -110,9 +119,35 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     }
 
+    if (cursor && cursorTag) {
+      const c = state.cursor
+      if (mode !== 'idle' && c && Number.isFinite(c.x) && Number.isFinite(c.y)) {
+        const cx = Math.max(4, Math.min(innerWidth - 4, Math.round(c.x)))
+        const cy = Math.max(4, Math.min(innerHeight - 4, Math.round(c.y)))
+        cursor.dataset.phase = c.kind || phase
+        cursor.style.transform = `translate3d(${cx}px, ${cy}px, 0)`
+        cursor.classList.toggle('flip-x', cx > innerWidth - 230)
+        cursor.classList.toggle('flip-y', cy > innerHeight - 72)
+        cursorTag.textContent = c.label || ''
+        cursor.classList.add('visible')
+        if (c.kind === 'click') {
+          cursor.classList.add('clicking')
+          clearTimeout(clickPulseTimer)
+          clickPulseTimer = setTimeout(() => cursor.classList.remove('clicking'), 170)
+          spawnTapRing(cx, cy, 'click')
+        } else if (c.kind === 'type') {
+          spawnTapRing(cx, cy, 'type')
+        }
+      } else if (mode === 'idle') {
+        cursor.classList.remove('visible', 'clicking')
+        cursorTag.textContent = ''
+      }
+    }
+
     if (targetBox) {
       const r = state.rect
-      if (mode === 'preview' && Array.isArray(r) && r.length === 4 && r[2] > r[0] && r[3] > r[1]) {
+      if (mode !== 'idle' && Array.isArray(r) && r.length === 4 && r[2] > r[0] && r[3] > r[1]) {
+        targetBox.dataset.phase = phase
         targetBox.style.left = `${r[0]}px`
         targetBox.style.top = `${r[1]}px`
         targetBox.style.width = `${r[2] - r[0]}px`
@@ -121,11 +156,6 @@ window.addEventListener('DOMContentLoaded', () => {
       } else {
         targetBox.classList.remove('visible')
       }
-    }
-
-    if (mode === 'acting' && state.cursor?.kind === 'click'
-      && Number.isFinite(state.cursor.x) && Number.isFinite(state.cursor.y)) {
-      spawnTapRing(state.cursor.x, state.cursor.y)
     }
   })
 

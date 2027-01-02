@@ -3,5 +3,5 @@ export { VesperBrowserAgent, detectSystemBrowser, openInVisibleBrowser } from '.
 export { VesperCdpBrowserAgent } from './cdp-browser-agent.mjs'
 export { VesperContextMemory } from './context-memory.mjs'
 export { VesperOsCoder } from './os-coder.mjs'
-export { VesperSemanticRouter, matchInstantOsTool, isDirectVisualDirective } from './semantic-router.mjs'
+export { VesperSemanticRouter, matchInstantOsTool, isDirectVisualDirective, matchPureChat } from './semantic-router.mjs'
 export { VesperSuperBrain } from './super-brain.mjs'

@@ -24,7 +24,7 @@ function isProgressQuery(text) {
 }
 
 const FAST_SITES = [
-  [/哔哩哔哩|b站|逼站|bilibili/iu, 'B站', 'https://www.bilibili.com', q => `https://search.bilibili.com/all?keyword=${encodeURIComponent(q)}`],
+  [/哔哩哔哩|b\s*站|逼站|必站|避站|比站|bilibili/iu, 'B站', 'https://www.bilibili.com', q => `https://search.bilibili.com/all?keyword=${encodeURIComponent(q)}`],
   [/百度/iu, '百度', 'https://www.baidu.com', q => `https://www.baidu.com/s?wd=${encodeURIComponent(q)}`],
   [/必应|bing/iu, '必应', 'https://cn.bing.com', q => `https://cn.bing.com/search?q=${encodeURIComponent(q)}`],
   [/知乎/iu, '知乎', 'https://www.zhihu.com', q => `https://www.zhihu.com/search?type=content&q=${encodeURIComponent(q)}`],
@@ -65,8 +65,17 @@ function matchVesperFastPath(rawText) {
   const text = String(rawText || '').trim()
   if (!text || text.length > 160) return null
 
+  // 0. If the user explicitly refers to an on-screen input/control ("搜索栏里输入XX" / "点一下搜索框"),
+  // let Skydive GUI Agent operate visually on the current screen instead of opening a new tab!
+  if (/(?:搜索框|搜索栏|输入框|文本框|地址栏|聊天框|按钮|图标)/iu.test(text)
+    && /(?:输入|打字|写|填|点击|点一下|双击|右键|聚焦)/iu.test(text)
+    && !/^(?:打开|启动|进入|去)/iu.test(text)) {
+    return null
+  }
+
   // 1. Direct site + search combo (e.g. "打开B站搜罗翔" / "在知乎查Playwright") -> <80ms direct to results!
-  const searchAfterMatch = /(?:搜一下|搜一搜|搜索|查询|查一下|查一查|找一下|搜)(.+)/iu.exec(text)
+  // Negative lookahead prevents "搜索栏"/"搜索框" from ever being parsed as keyword "栏"/"框".
+  const searchAfterMatch = /(?:搜一下|搜一搜|搜索|查询|查一下|查一查|找一下|搜)(?!框|栏|页|结果|记录|历史|按钮|图标)(.+)/iu.exec(text)
   if (searchAfterMatch) {
     const query = searchAfterMatch[1].replace(/^[：:，,\s]+|[。！!？?\s]+$/gu, '').trim()
     if (query.length >= 1) {
@@ -83,8 +92,9 @@ function matchVesperFastPath(rawText) {
     }
   }
 
-  // 2. General browser / web research intent -> fast parallel Chrome research + spoken answer
-  const researchMatch = /(?:查一下|查一查|搜一下|搜一搜|搜索|查询|调研|帮我查|帮我搜|上网查|联网查|查资料|找一下关于|查找)(.+)/iu.exec(text)
+  // 2. Explicit multi-source web research / comparison / report intent ONLY.
+  // Never hijack interactive browser/app search ("打开XX搜YY" / "在页面搜YY") into headless Bing research!
+  const researchMatch = /(?:联网查|上网查|查资料|调研一下|调研|帮我对比|对比一下|汇总一下|查一下最新|搜一下最新)(.+)/iu.exec(text)
   if (researchMatch) {
     const topic = researchMatch[1].replace(/^[：:，,\s]+|[。！!？?\s]+$/gu, '').trim()
     if (topic.length >= 2) {
@@ -198,6 +208,7 @@ export class SkydiveInteraction {
   active = false
   silentToolName = delegatedTool.function.name
   lastUpdate = null
+  lastSpoken = null
   generation = 0
   constructor({ ownerId, sessionId, conversations, createModel, createHost, retire, logger,
     vesperBrain = null,
@@ -349,12 +360,16 @@ export class SkydiveInteraction {
       return
     }
     const revision = Boolean(turn.sent)
+    const pendingFollowUp = !revision && this.vesperBrain?.contextMemory?.resolveFollowUp?.(text)
+    if (!pendingFollowUp && !this.agent?.running && this.vesperBrain?.isPureChat?.(text)) {
+      this.logger.info('computer_use.pure_chat_ignored', { turnId })
+      return
+    }
     turn.sent = text
     if (!revision && this.vesperBrain) {
-      const followUp = this.vesperBrain.contextMemory?.resolveFollowUp?.(text)
-      if (followUp) {
-        this.logger.info('computer_use.memory_followup', { turnId, kind: followUp.kind })
-        this.#runFastPath(followUp, turnId)
+      if (pendingFollowUp) {
+        this.logger.info('computer_use.memory_followup', { turnId, kind: pendingFollowUp.kind })
+        this.#runFastPath(pendingFollowUp, turnId)
         return
       }
       const fastIntent = matchVesperFastPath(text)
@@ -370,6 +385,10 @@ export class SkydiveInteraction {
           activeWindow: this.vesperBrain.contextMemory?.latestWindow?.() || null,
         }).then(decision => {
           if (!stillValid()) return
+          if (decision?.track === 'chat') {
+            this.logger.info('computer_use.router_chat_ignored', { turnId })
+            return
+          }
           if (!decision || decision.track === 'gui_skydive') {
             this.#submitToSkydive(text, turnId)
             return
@@ -665,8 +684,8 @@ export class SkydiveInteraction {
     if (intent.kind === 'open_app' || intent.kind === 'open_url') {
       const host = this.createHost(active)
       const action = intent.kind === 'open_app'
-        ? { op: 'open_app', app: intent.app }
-        : { op: 'open_url', url: intent.url }
+        ? { op: 'open_app', app: intent.app, label: `正在打开${intent.label}` }
+        : { op: 'open_url', url: intent.url, label: `正在打开${intent.label}` }
       void host.call(action).then(() => {
         if (!active()) return
         this.vesperBrain?.contextMemory?.recordAction?.({
@@ -756,6 +775,15 @@ export class SkydiveInteraction {
     }
 
     if (turn?.voice && !turn.stopped) return
+    const now = Date.now()
+    const normalizedSpoken = withoutPunctuation(next.text)
+    if (this.lastSpoken
+      && ((turn?.turnId && this.lastSpoken.turnId === turn.turnId && this.lastSpoken.kind === next.kind)
+        || (this.lastSpoken.text === normalizedSpoken && now - this.lastSpoken.at < 4500))) {
+      this.logger.info('computer_use.speech_deduped', { turnId: turn?.turnId, kind: next.kind })
+      return
+    }
+    this.lastSpoken = { turnId: turn?.turnId || null, kind: next.kind, text: normalizedSpoken, at: now }
     const message = completion ? skydiveCompletion(next.text) : skydiveQuestion(next.text)
     const event = completion ? 'computer_use.completion' : 'computer_use.clarification'
     // Recheck queued speech even for a correction within the same ASR turn.

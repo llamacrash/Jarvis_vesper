@@ -8,11 +8,14 @@ const actions = new Set([...overlayActions, 'click', 'move', 'drag', 'scroll', '
 export function validateAction(action, frame) {
   if (!actions.has(action?.op)) throw Error('Unsupported action')
   if (overlayActions.has(action.op) && action.action === 'clear') return { op: 'clear_annotations' }
+  const optLabel = typeof action.label === 'string' && action.label.trim()
+    ? { label: action.label.trim().slice(0, 40) }
+    : {}
   if (action.op === 'uia_click') {
     const hasId = Number.isInteger(action.id) && action.id >= 1
     const hasName = typeof action.name === 'string' && action.name.trim().length > 0 && action.name.length <= 120
     if (!hasId && !hasName) throw Error('Invalid uia_click target')
-    return { op: 'uia_click', ...(hasId ? { id: action.id } : {}), ...(hasName ? { name: action.name.trim() } : {}) }
+    return { op: 'uia_click', ...(hasId ? { id: action.id } : {}), ...(hasName ? { name: action.name.trim() } : {}), ...optLabel }
   }
   if (action.op === 'uia_set_text') {
     const hasId = Number.isInteger(action.id) && action.id >= 1
@@ -25,15 +28,16 @@ export function validateAction(action, frame) {
       ...(hasName ? { name: action.name.trim() } : {}),
       text: action.text,
       ...(action.submit === true ? { submit: true } : {}),
+      ...optLabel,
     }
   }
   if (action.op === 'open_app') {
     if (typeof action.app !== 'string' || !action.app.trim() || action.app.length > 80) throw Error('Invalid app')
-    return { op: 'open_app', app: action.app.trim() }
+    return { op: 'open_app', app: action.app.trim(), ...optLabel }
   }
   if (action.op === 'open_url') {
     if (typeof action.url !== 'string' || !/^https?:\/\//i.test(action.url.trim())) throw Error('Invalid url')
-    return { op: 'open_url', url: action.url.trim() }
+    return { op: 'open_url', url: action.url.trim(), ...optLabel }
   }
   if (action.op === 'batch') {
     if (!Array.isArray(action.actions) || !action.actions.length || action.actions.length > 8) {

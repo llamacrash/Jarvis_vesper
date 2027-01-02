@@ -5,13 +5,18 @@
 <style>
   :root {
     color-scheme: dark;
-    --surface: rgba(22, 23, 27, 0.88);
-    --surface-border: rgba(255, 255, 255, 0.11);
-    --ink-primary: #f4f4f6;
-    --ink-secondary: rgba(228, 230, 236, 0.72);
-    --accent-neutral: #d4d7df;
-    --accent-approval: #e0a352;
-    --shadow-elevated: 0 10px 28px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.2);
+    --surface: rgba(18, 20, 25, 0.90);
+    --surface-border: rgba(255, 255, 255, 0.13);
+    --ink-primary: #f4f5f8;
+    --ink-secondary: rgba(226, 230, 238, 0.74);
+    --phase-color: #38bdf8;
+    --shadow-elevated: 0 12px 30px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.24);
+  }
+  html.capture-masked,
+  html.capture-masked * {
+    opacity: 0 !important;
+    transition: none !important;
+    animation: none !important;
   }
   html, body {
     margin: 0;
@@ -30,41 +35,122 @@
     height: 100%;
     z-index: 2;
   }
-  /* Quiet precision target highlight — native screenshot-frame restraint, no neon glow */
+
+  /* Phase color palette for color-shifting cursor & HUD */
+  [data-phase="observing"], [data-phase="move"] { --phase-color: #38bdf8; }
+  [data-phase="click"] { --phase-color: #34d399; }
+  [data-phase="type"] { --phase-color: #a78bfa; }
+  [data-phase="scroll"], [data-phase="key"], [data-phase="open"] { --phase-color: #fbbf24; }
+  [data-phase="approval"] { --phase-color: #f59e0b; }
+
+  /* Smooth gliding Skydive color-shifting AI virtual cursor */
+  #vesper-cursor {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 8;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate3d(-120px, -120px, 0);
+    transition:
+      transform 185ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 150ms ease-out;
+    will-change: transform, opacity;
+  }
+  #vesper-cursor.visible {
+    opacity: 1;
+  }
+  #vesper-cursor-arrow {
+    width: 24px;
+    height: 24px;
+    display: block;
+    filter: drop-shadow(0 3px 7px rgba(0, 0, 0, 0.45));
+    transition: transform 120ms ease-out;
+  }
+  #vesper-cursor.clicking #vesper-cursor-arrow {
+    transform: scale(0.86);
+  }
+  #vesper-cursor-fill {
+    fill: var(--phase-color);
+    transition: fill 150ms ease-out;
+  }
+  #vesper-cursor-tag {
+    position: absolute;
+    top: 18px;
+    left: 16px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 210px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid color-mix(in srgb, var(--phase-color) 42%, rgba(255, 255, 255, 0.14));
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+    color: var(--ink-primary);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #vesper-cursor-tag:empty {
+    display: none;
+  }
+  #vesper-cursor.flip-x #vesper-cursor-tag {
+    left: auto;
+    right: 12px;
+  }
+  #vesper-cursor.flip-y #vesper-cursor-tag {
+    top: auto;
+    bottom: 20px;
+  }
+  #vesper-cursor-tag::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--phase-color);
+  }
+
+  /* Precision target frame synced to phase color */
   #hud-target-box {
     position: fixed;
-    z-index: 3;
-    border: 1.5px solid rgba(255, 255, 255, 0.76);
+    z-index: 4;
+    border: 1.5px solid color-mix(in srgb, var(--phase-color) 85%, #ffffff);
     border-radius: 8px;
-    background: rgba(255, 255, 255, 0.04);
+    background: color-mix(in srgb, var(--phase-color) 8%, transparent);
     box-shadow: 0 0 0 1px rgba(15, 17, 21, 0.45), 0 6px 20px rgba(0, 0, 0, 0.16);
     opacity: 0;
-    transition: opacity 160ms ease-out;
+    transition: opacity 160ms ease-out, left 160ms ease-out, top 160ms ease-out, width 160ms ease-out, height 160ms ease-out;
   }
   #hud-target-box.visible {
     opacity: 1;
   }
-  /* Compact bottom-anchored frosted toast — shown only for pre-action handoff or approval */
+
+  /* Compact bottom-anchored Skydive process pill */
   #hud-toast {
     position: fixed;
     left: 50%;
     bottom: 24px;
-    z-index: 5;
+    z-index: 6;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 10px;
-    max-width: 340px;
+    max-width: 420px;
     min-width: 180px;
-    padding: 9px 14px;
-    border-radius: 11px;
+    padding: 8px 14px;
+    border-radius: 12px;
     background: var(--surface);
-    border: 1px solid var(--surface-border);
+    border: 1px solid color-mix(in srgb, var(--phase-color) 28%, var(--surface-border));
     box-shadow: var(--shadow-elevated);
     backdrop-filter: blur(14px) saturate(1.1);
     color: var(--ink-primary);
     opacity: 0;
     transform: translate(-50%, 8px);
-    transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: opacity 170ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease;
   }
   #hud-toast.visible {
     opacity: 1;
@@ -76,79 +162,88 @@
   }
   #hud-toast-dot {
     flex: none;
-    width: 6px;
-    height: 6px;
-    margin-top: 6px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
-    background: var(--accent-neutral);
+    background: var(--phase-color);
+    transition: background 150ms ease;
   }
-  #hud-toast[data-tone="approval"] {
-    border-color: rgba(224, 163, 82, 0.38);
-  }
-  #hud-toast[data-tone="approval"] #hud-toast-dot {
-    background: var(--accent-approval);
+  #hud-toast[data-phase="observing"] #hud-toast-dot {
+    animation: vesper-dot-pulse 1.3s ease-in-out infinite;
   }
   #hud-toast-body {
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
   }
   #hud-toast-title {
     font-size: 12.5px;
     font-weight: 500;
     line-height: 1.35;
     color: var(--ink-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   #hud-toast-detail {
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 400;
-    line-height: 1.4;
+    line-height: 1.35;
     color: var(--ink-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   #hud-toast-detail:empty {
     display: none;
   }
-  /* Understated hairline focus tap mark on physical click — readable on both light and dark UI */
+
+  /* Crisp phase-colored click ripple ring */
   .tap-ring {
     position: fixed;
-    width: 16px;
-    height: 16px;
-    margin-left: -8px;
-    margin-top: -8px;
+    width: 20px;
+    height: 20px;
+    margin-left: -10px;
+    margin-top: -10px;
     border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.82);
-    box-shadow: 0 0 0 1px rgba(15, 17, 21, 0.42);
-    background: transparent;
-    z-index: 6;
+    border: 2px solid var(--phase-color);
+    box-shadow: 0 0 0 1px rgba(15, 17, 21, 0.35);
+    background: color-mix(in srgb, var(--phase-color) 16%, transparent);
+    z-index: 7;
     pointer-events: none;
     opacity: 0;
   }
   @media (prefers-reduced-motion: no-preference) {
     .tap-ring {
-      animation: vesper-tap-ring 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      animation: vesper-tap-ring 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
   }
   @media (prefers-reduced-motion: reduce) {
+    #vesper-cursor,
     #hud-toast,
     #hud-target-box {
       transition: opacity 100ms linear;
-      transform: translate(-50%, 0);
     }
     .tap-ring {
       animation: vesper-tap-fade 220ms linear forwards;
     }
   }
   @keyframes vesper-tap-ring {
-    0% { transform: scale(0.55); opacity: 0.85; }
-    100% { transform: scale(1.75); opacity: 0; }
+    0% { transform: scale(0.45); opacity: 0.92; }
+    100% { transform: scale(2.1); opacity: 0; }
   }
   @keyframes vesper-tap-fade {
-    0% { opacity: 0.75; }
+    0% { opacity: 0.8; }
     100% { opacity: 0; }
   }
+  @keyframes vesper-dot-pulse {
+    0%, 100% { opacity: 0.45; transform: scale(0.9); }
+    50% { opacity: 1; transform: scale(1.12); }
+  }
   @media (forced-colors: active) {
-    #hud-toast {
+    #hud-toast,
+    #vesper-cursor-tag {
       background: Canvas;
       color: CanvasText;
       border-color: CanvasText;
@@ -160,8 +255,14 @@
     }
   }
 </style>
-<div id="hud-target-box"></div>
-<div id="hud-toast" data-tone="neutral">
+<div id="hud-target-box" data-phase="move"></div>
+<div id="vesper-cursor" data-phase="observing">
+  <svg id="vesper-cursor-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path id="vesper-cursor-fill" d="M4.2 2.8L19.4 12.1L12.6 13.7L9.3 20.2L4.2 2.8Z" stroke="#ffffff" stroke-width="1.65" stroke-linejoin="round" />
+  </svg>
+  <span id="vesper-cursor-tag"></span>
+</div>
+<div id="hud-toast" data-phase="observing">
   <span id="hud-toast-dot" aria-hidden="true"></span>
   <div id="hud-toast-body">
     <div id="hud-toast-title"></div>

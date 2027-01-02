@@ -299,6 +299,12 @@ export function createWinHostInput({
     }
   }
 
+  async function setCaptureMask(masked) {
+    if (closed || !overlay || overlay.isDestroyed() || !overlay.isVisible()) return
+    overlay.webContents.send('capture-mask', Boolean(masked))
+    if (masked) await delay(26)
+  }
+
   async function draw(action, view, source, id) {
     await ensureOverlay()
     const next = updateMarks(marks, action, view)
@@ -386,10 +392,18 @@ export function createWinHostInput({
       return client.call('volume_control', { action: action.action || 'mute', steps: action.steps ?? 4 })
     }
     if (action.op === 'open_app') {
-      return client.call('open_app', { app: action.app }, 5000)
+      const label = action.label || `打开 ${action.app}`
+      await setHud({ mode: 'acting', phase: 'open', title: label, detail: '按 Alt+Shift+Esc 随时接管' })
+      const res = await client.call('open_app', { app: action.app }, 5000)
+      setTimeout(() => { if (hudState.phase === 'open') void setHud({ mode: 'idle' }) }, 1100)
+      return res
     }
     if (action.op === 'open_url') {
-      return client.call('open_url', { url: action.url }, 5000)
+      const label = action.label || '正在打开网页'
+      await setHud({ mode: 'acting', phase: 'open', title: label, detail: String(action.url || '').slice(0, 56) })
+      const res = await client.call('open_url', { url: action.url }, 5000)
+      setTimeout(() => { if (hudState.phase === 'open') void setHud({ mode: 'idle' }) }, 1100)
+      return res
     }
     if (action.op === 'batch' && Array.isArray(action.actions)) {
       const results = []
@@ -422,13 +436,21 @@ export function createWinHostInput({
         const res = await client.call('uia_click', { id: action.id, name: action.name }, 4000)
         if (Number.isFinite(res?.cx) && Number.isFinite(res?.cy)) {
           const sf = screen.getPrimaryDisplay().scaleFactor || 1
-          await setHud({ mode: 'acting', cursor: { x: Math.round(res.cx / sf), y: Math.round(res.cy / sf), kind: 'click' } })
+          const label = action.label || (action.name ? `点击「${action.name}」` : '点击控件')
+          await setHud({
+            mode: 'acting',
+            phase: 'click',
+            title: label,
+            detail: '精准 UIA 控件直操 · Alt+Shift+Esc 接管',
+            cursor: { x: Math.round(res.cx / sf), y: Math.round(res.cy / sf), kind: 'click', label },
+          })
           lastAiPhysicalPoint = { x: res.cx, y: res.cy }
-          setTimeout(() => { if (hudState.mode === 'acting') void setHud({ mode: 'idle' }) }, 340)
         }
         return res
       }
       case 'uia_set_text': {
+        const preview = String(action.text || '').slice(0, 14)
+        const label = action.label || `输入「${preview}」`
         const res = await client.call('uia_set_text', {
           id: action.id,
           name: action.name,
@@ -436,12 +458,28 @@ export function createWinHostInput({
           submit: action.submit === true,
         }, 4500)
         if (Number.isFinite(res?.cx) && Number.isFinite(res?.cy)) {
+          const sf = screen.getPrimaryDisplay().scaleFactor || 1
+          await setHud({
+            mode: 'acting',
+            phase: 'type',
+            title: label,
+            detail: action.submit ? '输入并提交 · Alt+Shift+Esc 接管' : '正在输入文字',
+            cursor: { x: Math.round(res.cx / sf), y: Math.round(res.cy / sf), kind: 'type', label },
+          })
           lastAiPhysicalPoint = { x: res.cx, y: res.cy }
         }
         return res
       }
       case 'move': {
         const pt = toPhysicalPoint(action.x, action.y, view)
+        const label = action.label || '移动光标'
+        await setHud({
+          mode: 'acting',
+          phase: 'move',
+          title: label,
+          detail: 'Alt+Shift+Esc 随时接管',
+          cursor: { x: pt.dipX, y: pt.dipY, kind: 'move', label },
+        })
         await client.call('move', { x: pt.physX, y: pt.physY })
         lastAiPhysicalPoint = { x: pt.physX, y: pt.physY }
         return
@@ -449,20 +487,30 @@ export function createWinHostInput({
       case 'click': {
         const pt = toPhysicalPoint(action.x, action.y, view)
         const count = integer(action.count ?? 1, 1, 3)
+        const label = action.label || (count === 2 ? '双击目标' : '点击目标')
         await setHud({
           mode: 'acting',
-          cursor: { x: pt.dipX, y: pt.dipY, kind: 'click' },
+          phase: 'click',
+          title: label,
+          detail: '按 Alt+Shift+Esc 或移动鼠标随时接管',
+          cursor: { x: pt.dipX, y: pt.dipY, kind: 'click', label },
         })
+        await delay(95)
         await client.call('click', { x: pt.physX, y: pt.physY, button, count })
         lastAiPhysicalPoint = { x: pt.physX, y: pt.physY }
-        setTimeout(() => {
-          if (hudState.mode === 'acting') void setHud({ mode: 'idle' })
-        }, 340)
         return
       }
       case 'drag': {
         const start = toPhysicalPoint(action.x, action.y, view)
         const end = toPhysicalPoint(action.to_x, action.to_y, view)
+        const label = action.label || '拖拽元素'
+        await setHud({
+          mode: 'acting',
+          phase: 'move',
+          title: label,
+          detail: '按 Alt+Shift+Esc 随时接管',
+          cursor: { x: start.dipX, y: start.dipY, kind: 'move', label },
+        })
         await client.call('mouse_down', { x: start.physX, y: start.physY, button })
         try {
           for (let i = 1; i <= 10; i++) {
@@ -470,7 +518,10 @@ export function createWinHostInput({
             if (!valid()) throw new Error('Computer mode ended')
             const mx = Math.round(start.physX + (end.physX - start.physX) * i / 10)
             const my = Math.round(start.physY + (end.physY - start.physY) * i / 10)
+            const dx = Math.round(start.dipX + (end.dipX - start.dipX) * i / 10)
+            const dy = Math.round(start.dipY + (end.dipY - start.dipY) * i / 10)
             await client.call('move', { x: mx, y: my })
+            void setHud({ mode: 'acting', phase: 'move', title: label, cursor: { x: dx, y: dy, kind: 'move', label } })
             lastAiPhysicalPoint = { x: mx, y: my }
           }
         } finally {
@@ -483,12 +534,16 @@ export function createWinHostInput({
           dx: integer(action.dx ?? 0, -5000, 5000),
           dy: integer(action.dy ?? 0, -5000, 5000),
         }
+        const label = action.label || (params.dy < 0 ? '向下滚动' : '向上滚动')
+        let cursorPt = null
         if (action.x != null && action.y != null) {
           const pt = toPhysicalPoint(action.x, action.y, view)
           params.x = pt.physX
           params.y = pt.physY
+          cursorPt = { x: pt.dipX, y: pt.dipY, kind: 'scroll', label }
           lastAiPhysicalPoint = { x: pt.physX, y: pt.physY }
         }
+        await setHud({ mode: 'acting', phase: 'scroll', title: label, detail: 'Alt+Shift+Esc 随时接管', ...(cursorPt ? { cursor: cursorPt } : {}) })
         await client.call('scroll', params)
         return
       }
@@ -496,20 +551,49 @@ export function createWinHostInput({
         if (typeof action.text !== 'string' || action.text.length > 4000) {
           throw new Error('Expected up to 4000 characters')
         }
+        const preview = action.text.slice(0, 14)
+        const label = action.label || `输入「${preview}」`
+        const curDip = screen.getCursorScreenPoint()
+        await setHud({
+          mode: 'acting',
+          phase: 'type',
+          title: label,
+          detail: '正在键入文本 · Alt+Shift+Esc 接管',
+          cursor: { x: curDip.x, y: curDip.y, kind: 'type', label },
+        })
         await client.call('text', { text: action.text })
         return
       }
       case 'hold':
         await client.call('key_down', { key: action.key })
         return
-      case 'press':
+      case 'press': {
+        const label = action.label || `按键 ${String(action.key || '').toUpperCase()}`
+        const curDip = screen.getCursorScreenPoint()
+        await setHud({
+          mode: 'acting',
+          phase: 'key',
+          title: label,
+          detail: 'Alt+Shift+Esc 随时接管',
+          cursor: { x: curDip.x, y: curDip.y, kind: 'key', label },
+        })
         await client.call('press', { key: action.key })
         return
+      }
       case 'hotkey': {
         const keys = typeof action.keys === 'string' ? action.keys.split('+') : action.keys
         if (!Array.isArray(keys) || !keys.length || keys.length > 6) {
           throw new Error('Expected 1–6 keys')
         }
+        const label = action.label || `快捷键 ${keys.join('+').toUpperCase()}`
+        const curDip = screen.getCursorScreenPoint()
+        await setHud({
+          mode: 'acting',
+          phase: 'key',
+          title: label,
+          detail: 'Alt+Shift+Esc 随时接管',
+          cursor: { x: curDip.x, y: curDip.y, kind: 'key', label },
+        })
         await client.call('hotkey', { keys })
         return
       }
@@ -558,6 +642,7 @@ export function createWinHostInput({
     execute,
     release,
     setHud,
+    setCaptureMask,
     activeWindow: () => client.call('active_window'),
     uiaTree: options => client.call('uia_tree', options),
     async permission() {

@@ -69,3 +69,30 @@ test('periodic recheck uses the same slow model with thinking disabled', async (
   assert.deepEqual(bodies.map(b => [b.model, b.enable_thinking]), [['slow', true], ['slow', false]])
   assert.match(bodies[1].messages[0].content, /recheck.proposal/)
 })
+
+test('DeepSeek-V4.1-Flash uses norm1000 coordinate scaling, non-zero temperature, and strips think tags', async () => {
+  let reqBody
+  const model = createComputerModel({
+    base: 'https://example.test/v1', key: 'test', fastModel: 'deepseek-v4.1-flash-1214',
+    request: async (_, init) => {
+      reqBody = JSON.parse(init.body)
+      return Response.json({
+        choices: [{
+          finish_reason: 'stop',
+          message: { content: '<think>search box is center top</think>\n{"op":"click","x":500,"y":250,"label":"点击搜索框"}' },
+        }],
+      })
+    },
+  })
+  const decision = await model({
+    role: 'fast',
+    frame: { width: 1280, height: 800, x: 0, y: 0, time: 1, data: 'AA==' },
+    signal: new AbortController().signal,
+  })
+  assert.ok(reqBody.temperature > 0, 'DeepSeek-V4.1-Flash should not use temperature=0')
+  assert.match(reqBody.messages[0].content, /normalized 0\.\.1000/)
+  assert.equal(decision.op, 'click')
+  assert.equal(decision.x, Math.round((500 / 1000) * 1279))
+  assert.equal(decision.y, Math.round((250 / 1000) * 799))
+  assert.equal(decision.label, '点击搜索框')
+})

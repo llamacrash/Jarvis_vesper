@@ -1,16 +1,16 @@
 /**
- * Vesper 150ms Semantic Master Router (四轨语义总控大脑)
+ * Vesper 150ms Semantic Master Router (四轨语义总控大脑 + 纯闲聊零误触发守卫)
  *
- * Replaces rigid hardcoded regex matching with a sub-second structured intent
- * classifier powered by qwen-flash (~154ms), dynamically routing every user
- * utterance to the optimal Vesper 2.0 execution track:
- *   - Track 0: open_app / open_url (instant native launch)
+ * Dynamically routes every user utterance to the optimal Vesper execution track:
+ *   - Track C: chat (pure conversation / identity / general Q&A -> voice frontend ONLY, 0 desktop trigger!)
+ *   - Track 0: open_app / open_url (instant native launch in user's real browser/apps)
  *   - Track 1: os_tool / os_code (Agent S3 Native Coding + Windows OS primitives)
  *   - Track 2: browser_research / browser_interact (Parallel Playwright / Real Chrome CDP)
- *   - Track 3: gui_skydive (UIA-augmented visual desktop agent)
+ *   - Track 3: gui_skydive (UIA-augmented visual desktop agent with [0,1000] grounding)
  */
 
 const VALID_TRACKS = new Set([
+  'chat',
   'os_tool',
   'os_code',
   'browser_research',
@@ -29,6 +29,45 @@ const VALID_OS_TOOLS = new Set([
   'volume_control',
   'search_files',
 ])
+
+const ACTION_OR_SCREEN_HINT = /(?:打开|启动|关闭|切到|切换|点击|点一下|双击|右键|滚动|滑动|输入|打字|搜索|搜一下|查一下|调研|屏幕|画面|当前页面|这个页面|这个窗口|框出|标出|圈出|截图|浏览器|网页|桌面|文件|文件夹|表格|文档|pdf|excel|word|ppt|剪贴板|音量|静音|内存|cpu|微信|b站|哔哩哔哩|百度|知乎|github|vscode|代码|脚本|运行|执行|报错|错误|帮我看|看看我|看看这|保存|删除|重命名|整理)/iu
+
+/**
+ * Deterministic 0ms guard for pure conversation / greetings / identity Q&A.
+ * Prevents background desktop/browser engines from firing on casual speech (eliminates black box popups & double speech).
+ */
+export function matchPureChat(rawText) {
+  const text = String(rawText || '').trim()
+  if (!text) return true
+  if (ACTION_OR_SCREEN_HINT.test(text)) return false
+  const compact = text.toLowerCase().replace(/[，。！？?!,.'’\s~～]+/gu, '')
+  if (!compact) return true
+  return [
+    /^(?:你好|您好|嗨|哈喽|hello|hi|hey|早安|早上好|中午好|下午好|晚上好|晚安|在吗|在不在|vesper|维斯珀)+[呀啊呢哦嘛啦]*$/u,
+    /^(?:请问)?(?:你|您)(?:是谁|叫什么|叫什么名字|是什么|是干嘛的|能干嘛|能做什么|会做什么|来自哪里|是谁做的)[呀啊呢哦嘛啦]*$/u,
+    /^(?:whoareyou|whatsyourname|whatareyou|introduceyourself)$/u,
+    /^(?:谢谢|感谢|多谢|辛苦了|好的谢谢|没啥|没事|算了|哈哈+|呵呵+|嗯+|哦+|ok|okay|thanks|thankyou)[呀啊呢哦嘛啦]*$/u,
+  ].some(re => re.test(compact))
+}
+
+/**
+ * Deterministic 0ms check for visual screen-reading questions & direct GUI actions
+ * that MUST go straight to Skydive so the model actually sees the user's screen.
+ */
+export function isDirectVisualDirective(rawText) {
+  const text = String(rawText || '').trim()
+  if (!text || text.length > 90) return false
+  if (/^(?:点一下|点击|双击|右键|往下滑|往上滑|向下滚|向上滚|滚动|输入|打字|按回车|按下|框出|标出|圈出|指给我看|屏幕上的?|这里|那里)/iu.test(text)) {
+    return true
+  }
+  if (/(?:搜索框|搜索栏|输入框|文本框|地址栏|聊天框)(?:里|中)?(?:输入|打字|写|填|点)/iu.test(text)) {
+    return true
+  }
+  if (/(?:看看我(?:的)?屏幕|我屏幕上|屏幕(?:上|里)(?:现在|目前)?(?:是|有|开着)什么|帮我看一下(?:屏幕|当前|这个页面|这段报错|这个错)|看看(?:当前|这个)(?:屏幕|页面|窗口|界面)|你能看到我(?:的)?屏幕吗|看得到我(?:的)?屏幕吗)/iu.test(text)) {
+    return true
+  }
+  return false
+}
 
 /**
  * Deterministic 0ms pre-router for unambiguous instant OS queries (no LLM latency needed).
@@ -78,16 +117,6 @@ export function matchInstantOsTool(rawText) {
   return null
 }
 
-/**
- * Heuristic check for obviously visual/in-app GUI directives that should go straight to Skydive
- * without spending an extra 150ms router call.
- */
-export function isDirectVisualDirective(rawText) {
-  const text = String(rawText || '').trim()
-  if (!text || text.length > 60) return false
-  return /^(?:点一下|点击|双击|右键|往下滑|往上滑|向下滚|向上滚|滚动|输入|打字|按回车|按下|框出|标出|圈出|指给我看|屏幕上的?|这里|那里)/iu.test(text)
-}
-
 export class VesperSemanticRouter {
   constructor({ modelPool, logger = null } = {}) {
     this.modelPool = modelPool
@@ -96,17 +125,22 @@ export class VesperSemanticRouter {
 
   /**
    * Classify user request into the optimal execution track in ~150-300ms using qwen-flash.
-   * Returns null if routing cannot decide or should fall through directly to Skydive visual GUI.
+   * Pure chat returns { track: 'chat' } so desktop automation never misfires.
    */
   async route(rawText, { contextText = '', activeWindow = null, signal } = {}) {
     const text = String(rawText || '').trim()
-    if (!text) return null
+    if (!text) return { track: 'chat', source: 'empty' }
+
+    // 0ms pure conversation guard -> keep desktop 100% quiet
+    if (matchPureChat(text)) {
+      return { track: 'chat', source: 'instant_chat' }
+    }
 
     // 0ms deterministic instant OS tools
     const instant = matchInstantOsTool(text)
     if (instant) return { ...instant, source: 'instant' }
 
-    // Direct visual click/scroll/annotate directives skip router straight to Skydive
+    // Direct visual click/scroll/annotate/screen-reading directives go straight to Skydive
     if (isDirectVisualDirective(text)) {
       return { track: 'gui_skydive', source: 'direct_visual' }
     }
@@ -131,15 +165,19 @@ export class VesperSemanticRouter {
             content: [
               '你是 Vesper 桌面助手的极速意图路由器，必须在 1 轮内将用户指令精准路由到最佳执行轨道，严格输出 JSON：',
               '可选 track：',
+              '0. "chat"：纯闲聊、打招呼、问你是谁、情感交流、常识问答（不需要看屏幕，也不需要操作电脑或联网搜索）。',
               '1. "os_tool"：本地即时系统工具，tool 限于 ["system_info","clipboard_read","clipboard_write","list_windows","focus_window","volume_control","search_files"]，附 args。',
               '2. "os_code"：用 Python 脚本 1 秒搞定的本地任务：整理/分类/批量重命名文件、读写/统计/转换桌面或本地文档(TXT/CSV/Excel/Markdown/Word/PDF/JSON)、处理剪贴板内容存表格、压缩解压、查看/统计磁盘或进程。附 goal（清晰任务描述）。',
-              '3. "browser_research"：需要联网搜索多篇网页并汇总回答的问题（查新闻、查技术对比、查价格、调研资料）。附 topic、openTopInBrowser(布尔)、saveReport(布尔)。',
-              '4. "browser_interact"：需要操作/读取用户当前正在看的真实网页或已登录网页（例如“总结当前这个网页”“帮我在这个页面点登录/填表/提取表格/翻页”）。附 goal、url(可选)。',
-              '5. "open_app"：打开本地软件（附 app 名称）。',
-              '6. "open_url"：直接打开某个网站或站内搜索链接（附 url 与 label）。',
-              '7. "gui_skydive"：必须在屏幕上视觉看图并点击/操作某个桌面软件界面、或者框选标注屏幕、或者看当前屏幕回答视觉问题。',
-              '决策原则：凡是能用 os_tool 或 os_code 完成的本地文件/数据/办公/系统任务，一律不要选 gui_skydive！凡是查互联网公开资料，一律选 browser_research！',
-              '只输出合法 JSON 对象，例如：{"track":"os_code","goal":"把桌面上所有PDF文件移动到桌面的PDF合集文件夹"}',
+              '3. "browser_research"：用户明确要求联网调研多篇资料、做对比总结、查最新新闻或写调研报告时才选！附 topic、openTopInBrowser(布尔)、saveReport(布尔)。',
+              '4. "browser_interact"：需要操作/读取用户当前正在看的已登录网页表单或提取结构化页面数据时选。附 goal、url(可选)。',
+              '5. "open_app"：单纯打开本地软件（附 app 名称）。',
+              '6. "open_url"：打开特定网站或直接去某指定站内搜索（例如去 B 站搜数据结构 -> https://search.bilibili.com/all?keyword=数据结构，附 url 与 label）。',
+              '7. "gui_skydive"：需要在屏幕上真正看图并点击/打字/操作桌面软件或当前已打开的浏览器界面、框选标注屏幕、或看当前屏幕内容回答用户视觉问题。',
+              '核心决策铁律：',
+              '- 纯聊天/问身份/常识问题，必须选 "chat"！绝不要误触桌面操作！',
+              '- 用户说“打开某网站/在当前页面搜索/点某个按钮/看看我屏幕上是什么”，绝对不要选 browser_research，优先选 gui_skydive 或精准站内 open_url！',
+              '- 凡是本地文件整理/表格处理，优先选 os_code；凡是系统窗口/音量/剪贴板/内存查询，优先选 os_tool。',
+              '只输出合法 JSON 对象，例如：{"track":"chat"} 或 {"track":"gui_skydive"}',
             ].join('\n'),
           },
           {

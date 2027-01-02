@@ -145,13 +145,13 @@ export async function captureObservation(desktopCapturer,{size,id,scaleFactor},c
   const {width:w,height:h} = source.getSize()
   const p = cursor()
   const time = Date.now()
-  const ratio = Math.min(1,1024/w,768/h)
+  const ratio = Math.min(1,1280/w,800/h)
   const overview = ratio===1 ? source : source.resize({
     width:Math.round(w*ratio),height:Math.round(h*ratio),quality:'best',
   })
   const {width,height} = overview.getSize()
   const x = Math.floor(p.x*width/size.width), y = Math.floor(p.y*height/size.height)
-  const frame = {width,height,x,y,time,data:overview.toJPEG(74).toString('base64')}
+  const frame = {width,height,x,y,time,data:overview.toJPEG(84).toString('base64')}
   if (ratio===1 || x<0 || y<0 || x>=width || y>=height) return frame
   const cw = Math.min(640,w), ch = Math.min(400,h)
   const left = Math.max(0,Math.min(w-cw,Math.round(p.x*w/size.width-cw/2)))
@@ -205,6 +205,7 @@ export function pixelHost({ screen, desktopCapturer, systemPreferences, globalSh
       onActivity?.(true)
       child.once?.('exit',stop)
       tray.setTitle(' · Vesper')
+      void input.setHud?.({ mode: 'observing', title: '正在查看屏幕', detail: '按 Alt+Shift+Esc 随时接管' }).catch?.(() => {})
       return { shortcut: registeredShortcut }
     }
     if (action.op === 'clear_annotations' && !active) return input.execute(action)
@@ -228,12 +229,18 @@ export function pixelHost({ screen, desktopCapturer, systemPreferences, globalSh
           throw err
         }
       }
-      const [frame, uiaSnapshot] = await Promise.all([
-        captureObservation(desktopCapturer, primary, () => screen.getCursorScreenPoint()),
-        typeof input.uiaTree === 'function'
-          ? input.uiaTree({ maxElements: 32, budgetMs: 85 }).catch(() => null)
-          : Promise.resolve(null),
-      ])
+      let frame, uiaSnapshot
+      await input.setCaptureMask?.(true)
+      try {
+        ;[frame, uiaSnapshot] = await Promise.all([
+          captureObservation(desktopCapturer, primary, () => screen.getCursorScreenPoint()),
+          typeof input.uiaTree === 'function'
+            ? input.uiaTree({ maxElements: 32, budgetMs: 85 }).catch(() => null)
+            : Promise.resolve(null),
+        ])
+      } finally {
+        await input.setCaptureMask?.(false)
+      }
       if (active !== session) throw Error('Session changed')
       session.view = { width: frame.width, height: frame.height, w: size.width, h: size.height, display }
       if (winInfo) {
@@ -253,7 +260,9 @@ export function pixelHost({ screen, desktopCapturer, systemPreferences, globalSh
           const dipY = (el.cy / sf) - by
           const fx = Math.max(0, Math.min(frame.width - 1, Math.round(dipX * frame.width / Math.max(1, size.width))))
           const fy = Math.max(0, Math.min(frame.height - 1, Math.round(dipY * frame.height / Math.max(1, size.height))))
-          return { id: el.id, type: el.type, name: el.name, x: fx, y: fy }
+          const nx = Math.max(0, Math.min(1000, Math.round(dipX * 1000 / Math.max(1, size.width))))
+          const ny = Math.max(0, Math.min(1000, Math.round(dipY * 1000 / Math.max(1, size.height))))
+          return { id: el.id, type: el.type, name: el.name, x: fx, y: fy, nx, ny }
         })
       }
       return frame
