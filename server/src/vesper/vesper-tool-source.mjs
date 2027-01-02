@@ -346,6 +346,38 @@ export function registerVesperHttpRoutes(app, vesperSource, logger = null) {
       snapshot: vesperSource.brain.contextMemory.snapshot(),
     })
   })
+  app.get('/api/vesper/companion', (_req, res) => {
+    res.json({ ok: true, companion: vesperSource.brain.getCompanionStatus() })
+  })
+  app.post('/api/vesper/companion', jsonBody, async (req, res) => {
+    try {
+      const body = req.body || {}
+      if (body.snoozeMinutes !== undefined) {
+        const status = vesperSource.brain.snoozeCompanion(body.snoozeMinutes, body.reason || 'api_snooze')
+        return res.json({ ok: true, companion: status })
+      }
+      if (
+        typeof body.enabled === 'boolean'
+        || body.cooldownSec !== undefined
+        || typeof body.visualPeek === 'boolean'
+        || body.dailyCap !== undefined
+      ) {
+        vesperSource.brain.updateCompanionConfig(body)
+      }
+      if (body.triggerPeek === true) {
+        const tick = await vesperSource.brain.runCompanionTick({
+          activeWindow: body.activeWindow || null,
+          screenshotBase64: body.screenshotBase64 || null,
+          manual: true,
+        })
+        return res.json({ ok: true, ...tick, companion: vesperSource.brain.getCompanionStatus() })
+      }
+      res.json({ ok: true, companion: vesperSource.brain.getCompanionStatus() })
+    } catch (error) {
+      logger?.warn('vesper.http_companion_failed', { error: error.message })
+      res.status(500).json({ ok: false, error: error.message })
+    }
+  })
   app.post('/api/vesper/os-task', jsonBody, async (req, res) => {
     try {
       const { goal, tool, args } = req.body || {}

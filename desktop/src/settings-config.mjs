@@ -32,6 +32,8 @@ const DEFAULTS = {
   wakeShortcut: 'CommandOrControl+Shift+Space',
   micToggleShortcut: 'CommandOrControl+Shift+M',
   wakeWordEnabled: false,
+  companionEnabled: true,
+  companionCooldownSec: 120,
   ...realtimeSettingsValues(),
   agentProtocol: 'none',
   backendModel: '',
@@ -65,6 +67,8 @@ export function clientSettingsPatch(settings) {
 const SETTING_KEYS = {
   ...computerKeys,
   ...CLIENT_SETTING_KEYS,
+  companionEnabled: 'VESPER_COMPANION_ENABLED',
+  companionCooldownSec: 'VESPER_COMPANION_COOLDOWN_SEC',
   agentProtocol: 'AGENT_PROTOCOL',
   backendModel: 'VESPER_AUDIO_AGENT_BACKEND_MODEL',
   backendVoiceReuse: VOICE_REUSE_ENV,
@@ -307,6 +311,21 @@ export function parseSettings(content = '', fallback = {}) {
         fallback.VESPER_AUDIO_WAKE_WORD_ENABLED || '',
       ),
     ).toLowerCase() === 'true',
+    companionEnabled: !['0', 'false', 'off', 'no'].includes(String(
+      configured(
+        values,
+        'VESPER_COMPANION_ENABLED',
+        fallback.VESPER_COMPANION_ENABLED ?? '1',
+      ),
+    ).trim().toLowerCase()),
+    companionCooldownSec: (() => {
+      const n = Number(configured(
+        values,
+        'VESPER_COMPANION_COOLDOWN_SEC',
+        fallback.VESPER_COMPANION_COOLDOWN_SEC ?? DEFAULTS.companionCooldownSec,
+      ))
+      return Number.isFinite(n) && n >= 30 && n <= 600 ? Math.round(n) : DEFAULTS.companionCooldownSec
+    })(),
     ...parseRealtimeSettings(values, fallback),
     agentProtocol,
     backendModel: String(configured(
@@ -377,6 +396,11 @@ export function normalizeSettings(settings = {}) {
       settings.micToggleShortcut ?? DEFAULTS.micToggleShortcut,
     ),
     wakeWordEnabled: Boolean(settings.wakeWordEnabled),
+    companionEnabled: settings.companionEnabled !== false,
+    companionCooldownSec: (() => {
+      const n = Number(settings.companionCooldownSec ?? DEFAULTS.companionCooldownSec)
+      return Number.isFinite(n) && n >= 30 && n <= 600 ? Math.round(n) : DEFAULTS.companionCooldownSec
+    })(),
     ...realtime,
     agentProtocol,
     backendModel: String(

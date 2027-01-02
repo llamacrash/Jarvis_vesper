@@ -209,6 +209,7 @@ export class SkydiveInteraction {
   silentToolName = delegatedTool.function.name
   lastUpdate = null
   lastSpoken = null
+  companionTimer = null
   generation = 0
   constructor({ ownerId, sessionId, conversations, createModel, createHost, retire, logger,
     vesperBrain = null,
@@ -228,7 +229,36 @@ export class SkydiveInteraction {
     else this.resetSpeech()
     this.active = enabled
     this.inputRoute = silent ? { appendAudio: audio => this.#appendSilentAudio(audio) } : null
+    if (this.active && !this.silent) this.#startCompanionLoop()
+    else this.#stopCompanionLoop()
     if (reason !== 'connect') this.modeChanged({ routeChanged })
+  }
+
+  #startCompanionLoop() {
+    this.#stopCompanionLoop()
+    if (typeof this.vesperBrain?.runCompanionTick !== 'function') return
+    const timer = setInterval(() => {
+      if (!this.active || this.silent || this.running || !this.canSubmit(false)) return
+      if (!this.vesperBrain?.getCompanionStatus?.()?.enabled) return
+      void this.vesperBrain.runCompanionTick().then(result => {
+        if (!result?.spoken || !result.remark?.text) return
+        if (!this.active || this.silent || this.running || !this.canSubmit(false)) return
+        const remarkText = result.remark.text
+        const current = () => !this.silent && this.active && !this.running && this.canSubmit(false)
+        void this.requestSpeech(skydiveCompletion(remarkText), current).catch(() => {
+          this.logger.warn('computer_use.companion_speech_failed', {})
+        })
+      }).catch(() => {})
+    }, 6000)
+    timer.unref?.()
+    this.companionTimer = timer
+  }
+
+  #stopCompanionLoop() {
+    if (this.companionTimer) {
+      clearInterval(this.companionTimer)
+      this.companionTimer = null
+    }
   }
 
   resetSpeech() {
@@ -266,6 +296,7 @@ export class SkydiveInteraction {
   pause(reason) {
     // Releasing the conversational provider is intentional when ASR takes over.
     if (reason === 'provider_disconnected' && this.silent) return
+    this.#stopCompanionLoop()
     this.resetSpeech()
     this.generation++
     const previous = this.agent
@@ -346,6 +377,7 @@ export class SkydiveInteraction {
   dispatch(turn, text) {
     if (!this.active || !this.canSubmit(turn.voice)) return
     const { turnId } = turn
+    this.vesperBrain?.noteCompanionUserActivity?.()
     if (isEmergencyStopCommand(text)) {
       this.logger.info('computer_use.voice_emergency_stop', { turnId, source: 'dispatch' })
       this.vesperBrain?.cancelAll?.()
@@ -354,6 +386,37 @@ export class SkydiveInteraction {
         this.publish({ phase: 'reported', reason: 'completed', text: '好的，已立即停止操作并交还控制权。', lastFastDecision: 'stop' })
       }
       return
+    }
+
+    // 0ms Companion Mode voice controls ("开启/关闭主动陪伴", "安静一会儿", "陪我看看屏幕")
+    const companionCmd = this.vesperBrain?.matchCompanionVoiceControl?.(text)
+    if (companionCmd) {
+      turn.sent = text
+      if (companionCmd.action === 'enable') {
+        this.vesperBrain.updateCompanionConfig({ enabled: true })
+        this.#startCompanionLoop()
+        this.publish({ phase: 'reported', reason: 'completed', text: '好的，主动陪伴已开启，我会在旁边留意你的屏幕，隐私和全屏时会自动静音。', lastFastDecision: 'companion_control' })
+        return
+      }
+      if (companionCmd.action === 'disable') {
+        this.vesperBrain.updateCompanionConfig({ enabled: false })
+        this.publish({ phase: 'reported', reason: 'completed', text: '好的，主动陪伴已关闭，你需要我时随时叫我就行。', lastFastDecision: 'companion_control' })
+        return
+      }
+      if (companionCmd.action === 'snooze') {
+        this.vesperBrain.snoozeCompanion(companionCmd.minutes || 30, 'voice_snooze')
+        this.publish({ phase: 'reported', reason: 'completed', text: '明白，接下来半小时我保持安静不打扰你。', lastFastDecision: 'companion_control' })
+        return
+      }
+      if (companionCmd.action === 'manual_peek') {
+        const gen = this.generation
+        void this.vesperBrain.runCompanionTick({ manual: true }).then(res => {
+          if (!this.active || this.generation !== gen) return
+          const msg = res?.remark?.text || '我刚看了眼你当前窗口，暂时没发现异常，想聊啥直接说就行。'
+          this.publish({ phase: 'reported', reason: 'completed', text: msg, lastFastDecision: 'companion_peek' })
+        }).catch(() => {})
+        return
+      }
     }
     if (!this.silent && isProgressQuery(text)) {
       this.logger.info('computer_use.progress_query', { turnId })

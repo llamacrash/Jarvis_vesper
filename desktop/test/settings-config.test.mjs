@@ -16,6 +16,8 @@ const REALTIME_DEFAULTS = {
   wakeShortcut: 'CommandOrControl+Shift+Space',
   micToggleShortcut: 'CommandOrControl+Shift+M',
   wakeWordEnabled: false,
+  companionEnabled: true,
+  companionCooldownSec: 120,
   realtimeProvider: 'dashscope',
   realtimeUrl: 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime',
   realtimeModel: 'qwen-audio-3.1-realtime-plus',

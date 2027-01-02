@@ -353,6 +353,26 @@
                   </div>
 
                   <div class="setting-row">
+                    <label for="companion-enabled">主动陪伴</label>
+                    <div class="toggle-field">
+                      <label class="toggle-switch">
+                        <input id="companion-enabled" type="checkbox" role="switch" checked />
+                        <span class="toggle-track"></span>
+                      </label>
+                      <span class="toggle-hint">看到报错或学习画面时偶尔自然搭话；隐私、聊天、会议和全屏自动静音（日常 0 Token）</span>
+                    </div>
+                  </div>
+
+                  <div class="setting-row">
+                    <label for="companion-cooldown-sec">陪伴频率</label>
+                    <select id="companion-cooldown-sec">
+                      <option value="60">积极（1 分钟冷却）</option>
+                      <option value="120" selected>温和（2 分钟冷却）</option>
+                      <option value="300">安静（5 分钟冷却）</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row">
                     <label for="orb-style">外观</label>
                     <div class="setting-inline">
                       <select id="orb-style"></select>

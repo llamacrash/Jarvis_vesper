@@ -19,6 +19,7 @@ import { dirname, resolve } from 'node:path'
 import { ModelPool } from './model-pool.mjs'
 import { VesperBrowserAgent, openInVisibleBrowser } from './browser-agent.mjs'
 import { VesperCdpBrowserAgent } from './cdp-browser-agent.mjs'
+import { VesperCompanionEngine, matchCompanionVoiceControl } from './companion-engine.mjs'
 import { VesperContextMemory } from './context-memory.mjs'
 import { VesperOsCoder } from './os-coder.mjs'
 import { VesperSemanticRouter, matchPureChat } from './semantic-router.mjs'
@@ -36,6 +37,7 @@ export class VesperSuperBrain {
     reportDir = resolve(process.cwd(), 'vesper-reports'),
     desktopDir = null,
     contextMemory = null,
+    companion = null,
     osCoder = null,
     semanticRouter = null,
     logger = null,
@@ -66,6 +68,12 @@ export class VesperSuperBrain {
     })
     this.semanticRouter = semanticRouter || new VesperSemanticRouter({
       modelPool: this.modelPool,
+      logger,
+    })
+    this.companion = companion || new VesperCompanionEngine({
+      env,
+      modelPool: this.modelPool,
+      contextMemory: this.contextMemory,
       logger,
     })
     this.logger = logger
@@ -636,6 +644,30 @@ export class VesperSuperBrain {
       if (job.type === 'browser_research') return this.runBrowserResearch(job)
       return Promise.reject(new Error(`Unsupported parallel mission type: ${job.type}`))
     }))
+  }
+
+  getCompanionStatus() {
+    return this.companion.getStatus()
+  }
+
+  updateCompanionConfig(patch = {}) {
+    return this.companion.updateConfig(patch)
+  }
+
+  snoozeCompanion(minutes = 30, reason = 'user_requested') {
+    return this.companion.snooze(minutes, reason)
+  }
+
+  noteCompanionUserActivity() {
+    this.companion.noteUserActivity()
+  }
+
+  matchCompanionVoiceControl(text) {
+    return matchCompanionVoiceControl(text)
+  }
+
+  async runCompanionTick(options = {}) {
+    return this.companion.evaluateTick(options)
   }
 
   async close() {

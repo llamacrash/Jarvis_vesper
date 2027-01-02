@@ -44,6 +44,8 @@ const resetMicToggleShortcut = document.querySelector(
   '#reset-mic-toggle-shortcut',
 )
 const wakeWordEnabled = document.querySelector('#wake-word-enabled')
+const companionEnabled = document.querySelector('#companion-enabled')
+const companionCooldownSec = document.querySelector('#companion-cooldown-sec')
 const desktopLanguage = document.querySelector('#desktop-language')
 const backendList = document.querySelector('#backend-list')
 const backendPicker = document.querySelector('.backend-picker')
@@ -1146,6 +1148,8 @@ function formSettings() {
     wakeShortcut: wakeShortcut.value,
     micToggleShortcut: micToggleShortcut.value,
     wakeWordEnabled: wakeWordEnabled.checked,
+    companionEnabled: companionEnabled ? companionEnabled.checked : true,
+    companionCooldownSec: companionCooldownSec ? Number(companionCooldownSec.value) : 120,
     ...realtimeForm.values(),
     ...computerPatch(),
     agentProtocol,
@@ -1167,6 +1171,8 @@ function fingerprint(value) {
     wakeShortcut: value.wakeShortcut,
     micToggleShortcut: value.micToggleShortcut,
     wakeWordEnabled: value.wakeWordEnabled,
+    companionEnabled: value.companionEnabled,
+    companionCooldownSec: value.companionCooldownSec,
     ...realtimeSettingsValues(value),
     computer: computerFields.map(input => value[input.dataset.computerField]),
     backendModel: value.backendModel,
@@ -1751,6 +1757,8 @@ function render() {
   wakeShortcut.value = settings.wakeShortcut
   micToggleShortcut.value = settings.micToggleShortcut
   wakeWordEnabled.checked = settings.wakeWordEnabled || false
+  if (companionEnabled) companionEnabled.checked = settings.companionEnabled !== false
+  if (companionCooldownSec) companionCooldownSec.value = String(settings.companionCooldownSec ?? 120)
   desktopLanguage.value = settings.language || 'auto'
   applyLanguage(desktopLanguage.value)
   recordingWakeShortcut = false
@@ -1787,6 +1795,8 @@ for (const control of [
   backendCredential,
   nodePathInput,
   wakeWordEnabled,
+  ...(companionEnabled ? [companionEnabled] : []),
+  ...(companionCooldownSec ? [companionCooldownSec] : []),
   desktopLanguage,
 ]) {
   control.addEventListener('input', () => {
