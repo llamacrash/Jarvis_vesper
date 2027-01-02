@@ -327,6 +327,7 @@ const sensors = new IslandSensorHub({
   bridge,
   clipboard,
   stateDir: STATE_DIR,
+  getCity: () => config.weatherCity || '',
   onUpdate: () => {
     pushIslandData()
     pushState({})
@@ -340,7 +341,14 @@ const agent = new SingleBrainAgent({
   bridge,
   captureObservation,
   getContextAppendix: () => sensors.getShelfSummaryForAI(),
-  onMediaControl: cmd => sensors.mediaCommand(cmd),
+  onMediaControl: (cmd, val) => sensors.mediaCommand(cmd, val),
+  onMemoAction: async ({ action, text, remindAt, pinned }) => {
+    if (action === 'list') {
+      return { memos: sensors.weatherMemo.memos.filter(m => !m.done).slice(0, 8) }
+    }
+    const added = sensors.addMemo({ text, remindAt, pinned })
+    return { added }
+  },
   onApprovalRequest: ({ verdict }) => new Promise(resolveApproval => {
     const id = randomUUID()
     const timer = setTimeout(() => {
@@ -693,7 +701,17 @@ ipcMain.handle('vesper:submit-text', async (_ev, text) => {
   pushState({ activeTab: 'ai' })
   return agent.submit(text)
 })
-ipcMain.handle('vesper:media-control', (_ev, cmd) => sensors.mediaCommand(cmd))
+ipcMain.handle('vesper:media-control', (_ev, cmd, val) => sensors.mediaCommand(cmd, val ?? null))
+ipcMain.handle('vesper:weather-refresh', (_ev, city) => {
+  if (typeof city === 'string' && city.trim()) {
+    config = saveConfigPatch({ weatherCity: city.trim() })
+  }
+  return sensors.refreshWeather(city || '')
+})
+ipcMain.handle('vesper:memo-add', (_ev, payload) => sensors.addMemo(payload || {}))
+ipcMain.handle('vesper:memo-toggle', (_ev, id) => sensors.toggleMemoDone(id))
+ipcMain.handle('vesper:memo-pin', (_ev, id) => sensors.pinMemo(id))
+ipcMain.handle('vesper:memo-remove', (_ev, id) => { sensors.removeMemo(id); return true })
 ipcMain.handle('vesper:volume-control', (_ev, action) => bridge.volumeControl(action || 'mute', 4))
 ipcMain.handle('vesper:clip-copy', (_ev, id) => sensors.copyClipItem(id))
 ipcMain.handle('vesper:clip-clear', () => { sensors.clearClipboard(); return true })

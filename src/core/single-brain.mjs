@@ -276,6 +276,24 @@ export const BRAIN_TOOLS = Object.freeze([
   {
     type: 'function',
     function: {
+      name: 'island_memo',
+      description: '在顶部灵动岛中添加、置顶或查看用户的备忘录与定时提醒（例如“帮我记个备忘：晚上六点带伞”“提醒我 19:30 开会”）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['add', 'list'], description: '操作类型，默认 add' },
+          text: { type: 'string', description: '备忘内容（如“下班记得带伞”“交周报”）' },
+          remind_at: { type: 'string', description: '可选定时提醒时间，24小时制 HH:MM（如 18:00）' },
+          pinned: { type: 'boolean', description: '是否置顶展示在顶部灵动岛上，默认 true' },
+          label: { type: 'string', description: '简短中文说明' },
+        },
+        required: ['action'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'wait',
       description: '等待应用启动或网页加载稳定（200~2500ms）。',
       parameters: {
@@ -336,6 +354,7 @@ export class SingleBrainAgent {
     captureObservation,
     getContextAppendix = null,
     onMediaControl = null,
+    onMemoAction = null,
     onState = () => {},
     onApprovalRequest = null,
     fetchImpl = fetch,
@@ -345,6 +364,7 @@ export class SingleBrainAgent {
     this.captureObservation = captureObservation
     this.getContextAppendix = getContextAppendix
     this.onMediaControl = onMediaControl
+    this.onMemoAction = onMemoAction
     this.onState = onState
     this.fetchImpl = fetchImpl
     this.guard = new ActionGuard({
@@ -822,6 +842,18 @@ export class SingleBrainAgent {
             ? await this.onMediaControl(act)
             : await this.bridge.mediaKey(act)
           return { result: { ok: true, action: act, ...(res || {}) }, visualChanged: false }
+        }
+        case 'island_memo': {
+          if (typeof this.onMemoAction !== 'function') {
+            return { result: { ok: false, error: '备忘录服务未连接' }, visualChanged: false }
+          }
+          const res = await this.onMemoAction({
+            action: args.action || 'add',
+            text: args.text || '',
+            remindAt: args.remind_at || '',
+            pinned: args.pinned !== false,
+          })
+          return { result: { ok: true, ...res }, visualChanged: false }
         }
         case 'wait': {
           const ms = Math.max(150, Math.min(2500, Number(args.ms) || 500))

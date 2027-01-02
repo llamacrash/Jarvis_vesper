@@ -8,6 +8,8 @@ import { evaluateActionRisk, isEmergencyStopCommand, RISK_LEVEL } from '../src/c
 import { SingleBrainAgent } from '../src/core/single-brain.mjs'
 import { pcm16Base64ToFloat32 } from '../src/core/wake-word.mjs'
 import { IslandSensorHub } from '../src/native/island-sensors.mjs'
+import { cleanTrackMeta, lyricIndexAt, parseLrc } from '../src/native/lyrics-service.mjs'
+import { buildWeatherCareTip, WeatherAndMemoService } from '../src/native/weather-memo.mjs'
 
 test('unified config inherits V1 DashScope keys seamlessly and saves patches cleanly without exposing secrets', t => {
   const dir = mkdtempSync(join(tmpdir(), 'vesper-v2-cfg-'))
@@ -258,4 +260,104 @@ test('SingleBrainAgent executes media_control directly and injects Island file s
   assert.equal(res.ok, true)
   assert.deepEqual(mediaCalls, ['next'])
   assert.match(capturedPromptText, /report\.pdf/)
+})
+
+test('LyricsService parser handles LRC offsets, duplicate timestamps, metadata cleanup, and binary search', () => {
+  const cleaned = cleanTrackMeta('Luis Fonsi - Topic', 'Despacito (Official Video) (feat. Justin Bieber) | Live')
+  assert.equal(cleaned.artist, 'Luis Fonsi')
+  assert.equal(cleaned.title, 'Despacito')
+
+  const rawLrc = [
+    '[offset:-500]',
+    '[00:05.00][00:30.00]副歌第一句',
+    '[00:12.50]主歌第二句',
+  ].join('\n')
+  const parsed = parseLrc(rawLrc)
+  assert.equal(parsed.length, 3)
+  assert.equal(parsed[0].text, '副歌第一句')
+  assert.ok(Math.abs(parsed[0].timeSec - 5.5) < 0.01)
+  assert.equal(lyricIndexAt(parsed, 4.0), -1)
+  assert.equal(lyricIndexAt(parsed, 6.0), 0)
+  assert.equal(lyricIndexAt(parsed, 15.0), 1)
+  assert.equal(lyricIndexAt(parsed, 32.0), 2)
+})
+
+test('WeatherAndMemoService generates urgent umbrella alerts and persists pinned sticky memos', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'vesper-weather-memo-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+  const activeRainTip = buildWeatherCareTip({ weather_code: 63, temperature_2m: 16 }, null, null)
+  assert.equal(activeRainTip.urgent, true)
+  assert.match(activeRainTip.shortTip, /出门带伞/)
+
+  const in2Hours = new Date(Date.now() + 2 * 3600_000).toISOString()
+  const soonRainTip = buildWeatherCareTip(
+    { weather_code: 2, temperature_2m: 20 },
+    { time: [in2Hours], weather_code: [61], precipitation_probability: [80], temperature_2m: [18] },
+    { temperature_2m_max: [22], temperature_2m_min: [15] },
+  )
+  assert.equal(soonRainTip.urgent, true)
+  assert.match(soonRainTip.shortTip, /记得带伞/)
+
+  const svc = new WeatherAndMemoService({ stateDir: dir })
+  const m1 = svc.addMemo({ text: '下班记得带伞', remindAt: '18:00', pinned: true })
+  assert.equal(m1.pinned, true)
+  assert.equal(m1.remindAt, '18:00')
+  const m2 = svc.addMemo({ text: '周报提交', pinned: true })
+  assert.equal(m2.pinned, true)
+  assert.equal(svc.memos.find(x => x.id === m1.id).pinned, false)
+
+  // Persistence check
+  const svc2 = new WeatherAndMemoService({ stateDir: dir })
+  assert.equal(svc2.memos.length, 2)
+  svc2.toggleMemoDone(m2.id)
+  assert.equal(svc2.memos.find(x => x.id === m2.id).done, true)
+  assert.equal(svc2.memos.find(x => x.id === m2.id).pinned, false)
+})
+
+test('SingleBrainAgent executes island_memo tool to pin voice reminders directly to the Dynamic Island', async () => {
+  const memoCalls = []
+  let turn = 0
+  const agent = new SingleBrainAgent({
+    getConfig: () => ({
+      brainBaseUrl: 'https://example.test/v1',
+      brainApiKey: 'sk-test',
+      brainModel: 'qwen3.8-max',
+      maxSteps: 4,
+    }),
+    bridge: { async releaseInputs() {} },
+    captureObservation: async () => ({ sensitiveBlocked: false, windowInfo: {}, uia: [] }),
+    onMemoAction: async args => {
+      memoCalls.push(args)
+      return { ok: true, id: 'memo-1', text: args.text, remindAt: args.remindAt || '' }
+    },
+    fetchImpl: async () => {
+      if (turn === 0) {
+        turn += 1
+        return Response.json({
+          choices: [{
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{
+                id: 'memo-call-1',
+                type: 'function',
+                function: {
+                  name: 'island_memo',
+                  arguments: JSON.stringify({ action: 'add', text: '出门带伞', remind_at: '18:00', pinned: true, label: '记录带伞提醒' }),
+                },
+              }],
+            },
+          }],
+        })
+      }
+      return Response.json({ choices: [{ message: { role: 'assistant', content: '已置顶到顶部灵动岛，18:00 提醒你出门带伞。' } }] })
+    },
+  })
+
+  const res = await agent.submit('提醒我 18:00 出门带伞')
+  assert.equal(res.ok, true)
+  assert.equal(memoCalls.length, 1)
+  assert.equal(memoCalls[0].text, '出门带伞')
+  assert.equal(memoCalls[0].remindAt, '18:00')
 })

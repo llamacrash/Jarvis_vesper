@@ -15,8 +15,13 @@ contextBridge.exposeInMainWorld('vesper', {
   dragMove: (dx, dy) => ipcRenderer.send('vesper:drag-move', dx, dy),
   dragEnd: () => ipcRenderer.send('vesper:drag-end'),
 
-  // Dynamic Island multi-mode controls
-  mediaControl: cmd => ipcRenderer.invoke('vesper:media-control', cmd),
+  // Dynamic Island Media + Weather + Memo + Shelf + Tools
+  mediaControl: (cmd, val) => ipcRenderer.invoke('vesper:media-control', cmd, val),
+  refreshWeather: city => ipcRenderer.invoke('vesper:weather-refresh', city || ''),
+  addMemo: payload => ipcRenderer.invoke('vesper:memo-add', payload),
+  toggleMemo: id => ipcRenderer.invoke('vesper:memo-toggle', id),
+  pinMemo: id => ipcRenderer.invoke('vesper:memo-pin', id),
+  removeMemo: id => ipcRenderer.invoke('vesper:memo-remove', id),
   volumeControl: action => ipcRenderer.invoke('vesper:volume-control', action),
   copyClip: id => ipcRenderer.invoke('vesper:clip-copy', id),
   clearClips: () => ipcRenderer.invoke('vesper:clip-clear'),

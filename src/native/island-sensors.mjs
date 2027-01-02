@@ -1,10 +1,11 @@
 /**
- * Vesper Island — Zero-Lag Native Sensor & Utility Hub
- * Combines:
- * 1. Resident Windows WinRT SMTC Media Bridge (title/artist/album art/play-pause/next/prev)
- * 2. Native Win32 Battery + Charging + Fullscreen Auto-Hide sensor (<0.1ms via persistent worker)
- * 3. In-memory Clipboard History (native Electron clipboard API, 0 subprocesses, secret-filtered)
- * 4. Persistent AI-Linked File Drop Shelf (drag-in, drag-out, open folder, one-click AI analysis)
+ * Vesper Island — Zero-Lag All-in-One Native Sensor & Utility Hub
+ * Integrates proven MIT / Apache-2.0 Windows Dynamic Island capabilities:
+ * 1. QQ Music Native Named Pipe (BrimDeck Apache-2.0) + Windows WinRT SMTC Media Bridge
+ * 2. Multi-Source Time-Synced Lyrics Engine (Atoll MIT + BrimDeck Apache-2.0)
+ * 3. Live Weather + Rain/Umbrella Proactive Care (BrimDeck Apache-2.0 + PixelPerch MIT)
+ * 4. Persistent Sticky Memos & Timed Reminders (AI voice-writable!)
+ * 5. Win32 Battery/Charging/Fullscreen Auto-Hide + Secret-Filtered Clipboard + AI File Shelf
  */
 
 import { spawn } from 'node:child_process'
@@ -14,6 +15,9 @@ import { freemem, totalmem } from 'node:os'
 import { basename, extname, resolve } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { fileURLToPath } from 'node:url'
+import { QqMusicPipeClient } from './qq-music-pipe.mjs'
+import { lyricIndexAt, LyricsService } from './lyrics-service.mjs'
+import { WeatherAndMemoService } from './weather-memo.mjs'
 
 const SMTC_SCRIPT = fileURLToPath(new URL('./win-smtc-worker.ps1', import.meta.url))
 const SECRET_RE = /(?:^sk-[a-zA-Z0-9._-]{16,}|ghp_[a-zA-Z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{20,})/i
@@ -47,6 +51,7 @@ export class IslandSensorHub {
     bridge,
     clipboard = null,
     stateDir,
+    getCity = () => '',
     onUpdate = () => {},
     onToast = () => {},
   } = {}) {
@@ -57,12 +62,41 @@ export class IslandSensorHub {
     this.onUpdate = onUpdate
     this.onToast = onToast
 
-    this.media = { active: false, playing: false, title: '', artist: '', source: '', position: 0, duration: 0, thumb: null }
+    this.smtcMedia = null
+    this.qqMedia = null
+    this.media = {
+      active: false, playing: false, title: '', artist: '', album: '', source: '',
+      position: 0, positionMs: 0, duration: 0, durationMs: 0, thumb: null,
+      canSeek: false, currentLyric: '', prevLyric: '', nextLyric: '', karaoke: [],
+    }
+    this.currentLyricsTrackKey = ''
+    this.currentLyricsDoc = null
+    this.lastRenderedLyricKey = ''
+
     this.battery = null
     this.ramPct = 0
     this.fullscreen = false
     this.clipboardItems = []
     this.shelfItems = this.#loadShelf()
+
+    this.qqClient = new QqMusicPipeClient({
+      onChange: snap => {
+        this.qqMedia = snap
+        this.#reconcileMedia(true)
+      },
+    })
+    this.lyricsService = new LyricsService({
+      cacheDir: stateDir ? resolve(stateDir, 'lyrics-cache') : null,
+    })
+    this.weatherMemo = new WeatherAndMemoService({
+      stateDir,
+      getCity,
+      onChange: () => this.onUpdate(this.snapshot()),
+      onReminderDue: memo => {
+        this.onToast({ kind: 'memo', text: `提醒：${memo.text}` })
+        this.onUpdate(this.snapshot())
+      },
+    })
 
     this.lastClipText = ''
     this.lastCharging = null
@@ -71,26 +105,36 @@ export class IslandSensorHub {
     this.smtcDecoder = new StringDecoder('utf8')
     this.sysTimer = null
     this.clipTimer = null
+    this.lyricTickTimer = null
     this.stopped = false
   }
 
   start() {
     this.stopped = false
+    this.qqClient.start()
     this.#startSmtc()
+    this.weatherMemo.start()
     this.#pollSystem()
     this.#pollClipboard(true)
     this.sysTimer = setInterval(() => void this.#pollSystem(), 2400)
     this.sysTimer.unref?.()
     this.clipTimer = setInterval(() => this.#pollClipboard(false), 900)
     this.clipTimer.unref?.()
+    // Ultra-light 300ms lyric timeline tick ONLY active while music is playing
+    this.lyricTickTimer = setInterval(() => this.#tickMediaLyrics(), 300)
+    this.lyricTickTimer.unref?.()
   }
 
   stop() {
     this.stopped = true
     clearInterval(this.sysTimer)
     clearInterval(this.clipTimer)
+    clearInterval(this.lyricTickTimer)
     this.sysTimer = null
     this.clipTimer = null
+    this.lyricTickTimer = null
+    this.qqClient.stop()
+    this.weatherMemo.stop()
     if (this.smtcProc) {
       try { this.smtcProc.kill() } catch {}
       this.smtcProc = null
@@ -98,8 +142,11 @@ export class IslandSensorHub {
   }
 
   snapshot() {
+    const wm = this.weatherMemo.snapshot()
     return {
       media: this.media,
+      weather: wm.weather,
+      memos: wm.memos,
       battery: this.battery,
       ramPct: this.ramPct,
       fullscreen: this.fullscreen,
@@ -108,7 +155,102 @@ export class IslandSensorHub {
     }
   }
 
-  // --- 1. Resident Windows WinRT SMTC Media Bridge ---
+  // --- 1. Unified Media Reconciliation (QQ Music Pipe Priority + Windows SMTC + Synced LRC!) ---
+  #pickBestMediaRaw() {
+    const qq = this.qqClient.getSnapshot()
+    const smtc = this.smtcMedia
+    if (qq?.active && qq.playing) return { kind: 'qq', data: qq }
+    if (smtc?.active && smtc.playing) return { kind: 'smtc', data: smtc }
+    if (qq?.active) return { kind: 'qq', data: qq }
+    if (smtc?.active) return { kind: 'smtc', data: smtc }
+    return null
+  }
+
+  #reconcileMedia(forceEmit = false) {
+    const picked = this.#pickBestMediaRaw()
+    if (!picked) {
+      const wasActive = this.media.active
+      this.media = {
+        active: false, playing: false, title: '', artist: '', album: '', source: '',
+        position: 0, positionMs: 0, duration: 0, durationMs: 0, thumb: null,
+        canSeek: false, currentLyric: '', prevLyric: '', nextLyric: '', karaoke: [],
+      }
+      this.currentLyricsTrackKey = ''
+      this.currentLyricsDoc = null
+      if (wasActive || forceEmit) this.onUpdate(this.snapshot())
+      return
+    }
+
+    const d = picked.data
+    const trackKey = `${d.source}|${d.title}|${d.artist}`
+    if (trackKey !== this.currentLyricsTrackKey) {
+      this.currentLyricsTrackKey = trackKey
+      this.currentLyricsDoc = null
+      void this.#loadLyricsForTrack(trackKey, d)
+    }
+
+    const posSec = (d.positionMs || (d.position || 0) * 1000) / 1000
+    let currentLyric = d.liveLyric || ''
+    let prevLyric = ''
+    let nextLyric = ''
+
+    if (this.currentLyricsDoc?.lines?.length) {
+      const idx = lyricIndexAt(this.currentLyricsDoc.lines, posSec + 0.15)
+      if (idx >= 0) {
+        if (!currentLyric) currentLyric = this.currentLyricsDoc.lines[idx].text
+        prevLyric = idx > 0 ? this.currentLyricsDoc.lines[idx - 1].text : ''
+        nextLyric = idx + 1 < this.currentLyricsDoc.lines.length ? this.currentLyricsDoc.lines[idx + 1].text : ''
+      } else if (this.currentLyricsDoc.lines.length > 0) {
+        nextLyric = this.currentLyricsDoc.lines[0].text
+      }
+    }
+
+    const nextMedia = {
+      active: true,
+      playing: Boolean(d.playing),
+      title: d.title || '',
+      artist: d.artist || '',
+      album: d.album || '',
+      source: d.source || '媒体',
+      position: Math.round(posSec),
+      positionMs: Math.round(posSec * 1000),
+      duration: Math.round((d.durationMs || (d.duration || 0) * 1000) / 1000),
+      durationMs: Math.round(d.durationMs || (d.duration || 0) * 1000),
+      thumb: d.thumb || null,
+      canSeek: Boolean(d.canSeek),
+      currentLyric,
+      prevLyric,
+      nextLyric,
+      karaoke: d.karaoke || [],
+    }
+
+    const renderKey = `${nextMedia.playing}|${nextMedia.title}|${nextMedia.position}|${nextMedia.currentLyric}|${nextMedia.nextLyric}|${Boolean(nextMedia.thumb)}`
+    this.media = nextMedia
+    if (forceEmit || renderKey !== this.lastRenderedLyricKey) {
+      this.lastRenderedLyricKey = renderKey
+      this.onUpdate(this.snapshot())
+    }
+  }
+
+  async #loadLyricsForTrack(trackKey, track) {
+    const doc = await this.lyricsService.getLyrics({
+      title: track.title,
+      artist: track.artist,
+      durationSec: track.duration || Math.round((track.durationMs || 0) / 1000),
+      album: track.album || '',
+    }).catch(() => null)
+    if (this.currentLyricsTrackKey === trackKey && doc) {
+      this.currentLyricsDoc = doc
+      this.#reconcileMedia(true)
+    }
+  }
+
+  #tickMediaLyrics() {
+    if (this.stopped || !this.media.active || !this.media.playing) return
+    this.#reconcileMedia(false)
+  }
+
+  // --- Resident Windows WinRT SMTC Media Bridge ---
   #startSmtc() {
     if (process.platform !== 'win32' || this.smtcProc || this.stopped) return
     try {
@@ -134,9 +276,7 @@ export class IslandSensorHub {
       })
       child.on('exit', () => {
         if (this.smtcProc === child) this.smtcProc = null
-        if (!this.stopped) {
-          setTimeout(() => this.#startSmtc(), 6000).unref?.()
-        }
+        if (!this.stopped) setTimeout(() => this.#startSmtc(), 6000).unref?.()
       })
     } catch {}
   }
@@ -145,30 +285,51 @@ export class IslandSensorHub {
     let msg
     try { msg = JSON.parse(line) } catch { return }
     if (msg.ready !== undefined) return
-    this.media = {
-      active: Boolean(msg.active),
+    this.smtcMedia = msg.active ? {
+      active: true,
       playing: Boolean(msg.playing),
       title: String(msg.title || ''),
       artist: String(msg.artist || ''),
       album: String(msg.album || ''),
-      source: String(msg.source || ''),
+      source: String(msg.source || '媒体'),
       position: Number(msg.position) || 0,
+      positionMs: (Number(msg.position) || 0) * 1000,
       duration: Number(msg.duration) || 0,
+      durationMs: (Number(msg.duration) || 0) * 1000,
       thumb: typeof msg.thumb === 'string' && msg.thumb.startsWith('data:image/') ? msg.thumb : null,
-    }
-    this.onUpdate(this.snapshot())
+      canSeek: false,
+      liveLyric: '',
+      karaoke: [],
+    } : null
+    this.#reconcileMedia(true)
   }
 
-  async mediaCommand(cmd) {
-    const clean = ['play_pause', 'next', 'prev'].includes(cmd) ? cmd : 'play_pause'
-    if (this.smtcProc && !this.smtcProc.killed && this.smtcProc.stdin?.writable) {
+  async mediaCommand(cmd, value = null) {
+    const clean = ['play_pause', 'next', 'prev', 'seek'].includes(cmd) ? cmd : 'play_pause'
+    // Route to QQ Music named pipe first when QQ Music is active!
+    if (this.qqClient.getSnapshot()?.active && this.qqClient.sendCommand(clean, value)) {
+      return { ok: true, via: 'qq_pipe' }
+    }
+    if (clean !== 'seek' && this.smtcProc && !this.smtcProc.killed && this.smtcProc.stdin?.writable) {
       try {
         this.smtcProc.stdin.write(`${JSON.stringify({ cmd: clean })}\n`)
-        return { ok: true }
+        return { ok: true, via: 'smtc' }
       } catch {}
     }
-    return this.bridge?.mediaKey?.(clean)
+    if (clean !== 'seek') return this.bridge?.mediaKey?.(clean)
+    return { ok: false }
   }
+
+  // --- Weather & Memo Delegations ---
+  refreshWeather(city = '') { return this.weatherMemo.refreshWeather(city) }
+  addMemo(opts) {
+    const item = this.weatherMemo.addMemo(opts)
+    if (item) this.onToast({ kind: 'memo', text: item.remindAt ? `已设提醒 ${item.remindAt} · ${item.text}` : `已置顶备忘：${item.text}` })
+    return item
+  }
+  toggleMemoDone(id) { return this.weatherMemo.toggleMemoDone(id) }
+  pinMemo(id) { return this.weatherMemo.pinMemo(id) }
+  removeMemo(id) { return this.weatherMemo.removeMemo(id) }
 
   // --- 2. Fast Native Win32 Battery + RAM + Fullscreen Detector ---
   async #pollSystem() {
@@ -179,13 +340,10 @@ export class IslandSensorHub {
     const nextBattery = status?.battery || this.battery
     const nextFullscreen = Boolean(status?.fullscreen)
 
-    // Detect charging state transition for live Dynamic Island charging toast!
     if (nextBattery && this.lastCharging !== null && nextBattery.charging !== this.lastCharging) {
       this.onToast({
         kind: nextBattery.charging ? 'charge' : 'battery',
-        text: nextBattery.charging
-          ? `已接入电源 · ${nextBattery.percent}%`
-          : `切换至电池 · ${nextBattery.percent}%`,
+        text: nextBattery.charging ? `已接入电源 · ${nextBattery.percent}%` : `切换至电池 · ${nextBattery.percent}%`,
       })
     }
     if (nextBattery) this.lastCharging = nextBattery.charging
@@ -200,7 +358,7 @@ export class IslandSensorHub {
     if (changed) this.onUpdate(this.snapshot())
   }
 
-  // --- 3. Native Electron Clipboard History (Zero Subprocess, Secret-Filtered) ---
+  // --- 3. Native Electron Clipboard History ---
   #pollClipboard(initial = false) {
     if (!this.clipboard || this.stopped) return
     let text = ''
@@ -212,12 +370,7 @@ export class IslandSensorHub {
     const preview = clipped.replace(/\s+/g, ' ').slice(0, 88)
     const existingIdx = this.clipboardItems.findIndex(it => it.text === clipped)
     if (existingIdx >= 0) this.clipboardItems.splice(existingIdx, 1)
-    this.clipboardItems.unshift({
-      id: randomUUID(),
-      text: clipped,
-      preview,
-      ts: Date.now(),
-    })
+    this.clipboardItems.unshift({ id: randomUUID(), text: clipped, preview, ts: Date.now() })
     if (this.clipboardItems.length > 8) this.clipboardItems.length = 8
     if (!initial) this.onUpdate(this.snapshot())
   }
@@ -241,9 +394,7 @@ export class IslandSensorHub {
     try {
       if (this.shelfPath && existsSync(this.shelfPath)) {
         const parsed = JSON.parse(readFileSync(this.shelfPath, 'utf8'))
-        if (Array.isArray(parsed)) {
-          return parsed.filter(it => it?.path && existsSync(it.path)).slice(0, 12)
-        }
+        if (Array.isArray(parsed)) return parsed.filter(it => it?.path && existsSync(it.path)).slice(0, 12)
       }
     } catch {}
     return []
@@ -309,9 +460,20 @@ export class IslandSensorHub {
   }
 
   getShelfSummaryForAI() {
+    const sections = []
     const existing = this.shelfItems.filter(it => existsSync(it.path))
-    if (!existing.length) return ''
-    const lines = existing.slice(0, 6).map((it, i) => `${i + 1}. ${it.name}（${it.ext} · ${it.sizeLabel}）路径: ${it.path}`)
-    return `[灵动岛文件中转站当前暂存了以下文件，可直接用 run_python 读取分析或处理]\n${lines.join('\n')}`
+    if (existing.length) {
+      const lines = existing.slice(0, 6).map((it, i) => `${i + 1}. ${it.name}（${it.ext} · ${it.sizeLabel}）路径: ${it.path}`)
+      sections.push(`[灵动岛文件中转站当前暂存了以下文件，可直接用 run_python 读取分析或处理]\n${lines.join('\n')}`)
+    }
+    if (this.weatherMemo.weather) {
+      const w = this.weatherMemo.weather
+      sections.push(`[当前实时天气] ${w.city}：${w.condition} ${w.tempC}°C（${w.lowC}°~${w.highC}°），提示：${w.detail}`)
+    }
+    const activeMemos = this.weatherMemo.memos.filter(m => !m.done).slice(0, 5)
+    if (activeMemos.length) {
+      sections.push(`[灵动岛当前待办备忘]\n${activeMemos.map(m => `- ${m.remindAt ? `[${m.remindAt}] ` : ''}${m.text}${m.pinned ? '（已置顶）' : ''}`).join('\n')}`)
+    }
+    return sections.join('\n\n')
   }
 }

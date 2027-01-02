@@ -107,6 +107,7 @@ export function loadConfig({ configPath = defaultConfigPath(), env = process.env
     maxSteps: clampInt(fileValues.VESPER_MAX_STEPS ?? env.VESPER_MAX_STEPS, 4, 24, 14),
     islandDock: pick('VESPER_ISLAND_DOCK') === 'bottom' ? 'bottom' : 'top',
     autoHideFullscreen: parseBool(fileValues.VESPER_AUTO_HIDE_FULLSCREEN ?? env.VESPER_AUTO_HIDE_FULLSCREEN, true),
+    weatherCity: pick('VESPER_WEATHER_CITY'),
     configured: Boolean(brainApiKey),
   }
 }
@@ -127,6 +128,7 @@ export function saveConfigPatch(patch = {}, { configPath = defaultConfigPath() }
     maxSteps: 'VESPER_MAX_STEPS',
     islandDock: 'VESPER_ISLAND_DOCK',
     autoHideFullscreen: 'VESPER_AUTO_HIDE_FULLSCREEN',
+    weatherCity: 'VESPER_WEATHER_CITY',
   }
 
   mkdirSync(dirname(configPath), { recursive: true })
@@ -176,6 +178,7 @@ export function publicConfigView(config) {
     maxSteps: config.maxSteps,
     islandDock: config.islandDock,
     autoHideFullscreen: config.autoHideFullscreen,
+    weatherCity: config.weatherCity,
     configured: config.configured,
     recommendedModels: RECOMMENDED_MODELS,
   }
