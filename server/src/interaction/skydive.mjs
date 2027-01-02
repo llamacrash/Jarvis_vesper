@@ -71,8 +71,12 @@ function matchVesperFastPath(rawText) {
   const text = String(rawText || '').trim()
   if (!text || text.length > 160) return null
 
-  // 0. If the user explicitly refers to an on-screen input/control ("搜索栏里输入XX" / "点一下搜索框"),
-  // let Skydive GUI Agent operate visually on the current screen instead of opening a new tab!
+  // 0. If the user explicitly refers to an on-screen input/control or UI location
+  // ("搜索栏里输入XX" / "点一下搜索框" / "去系统托盘里打开QQ" / "打开已经登录好的账号"),
+  // let Skydive GUI Agent operate visually on the current screen instead of blind open_app/open_url!
+  if (/(?:系统托盘|托盘|任务栏|右下角|右上角|左下角|左上角|菜单栏|侧边栏|当前页面|页面里|窗口里|已经登录|已登录)/iu.test(text)) {
+    return null
+  }
   if (/(?:搜索框|搜索栏|输入框|文本框|地址栏|聊天框|按钮|图标)/iu.test(text)
     && /(?:输入|打字|写|填|点击|点一下|双击|右键|聚焦)/iu.test(text)
     && !/^(?:打开|启动|进入|去)/iu.test(text)) {
