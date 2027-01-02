@@ -40,8 +40,12 @@ const preparations = new Map()
 const BUILTIN_PHONEME_KEYWORDS = Object.freeze({
   vesper: [
     'V EH1 S P ER0 @Vesper',
+    'W EH1 S P ER0 @Vesper_CN',
     'HH EY1 V EH1 S P ER0 @Hey_Vesper',
+    'HH EY1 W EH1 S P ER0 @Hey_Vesper_CN',
     'w éi s ī p ò @维斯珀',
+    'w ēi s ī p ò @威斯珀',
+    'w éi s ī b ō @维斯波',
   ],
 })
 
